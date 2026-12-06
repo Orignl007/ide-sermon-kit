@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kit IDE · Pregações</title>
+<link rel="icon" href="/logo.png">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<header>
+  <div class="brand"><img src="/logo.png" alt=""><span>Kit IDE <b>Pregações</b></span></div>
+  <nav id="tabs">
+    <button data-v="gravacao"><i>1</i>Gravação</button>
+    <button data-v="preparar"><i>2</i>Preparar</button>
+    <button data-v="pregacao"><i>3</i>Pregação</button>
+    <button data-v="cortes"><i>4</i>Cortes</button>
+    <button data-v="publicar"><i>5</i>Publicar</button>
+  </nav>
+  <div class="ver"><span id="ver"></span><button id="upd" class="link" hidden>Atualizar</button></div>
+</header>
+
+<main>
+<!-- 1 -->
+<section id="v-gravacao" class="view">
+  <h1>Qual culto vamos editar?</h1>
+  <p class="sub">Escolha a pasta do HD onde o OBS salva as gravações. O kit acha a gravação do dia e as marcações do Midas.</p>
+  <div class="row">
+    <input id="folder" class="grow" placeholder="Pasta das gravações (ex.: E:\Gravacoes AD IDE)">
+    <button id="pick">Escolher pasta…</button>
+    <input id="date" type="date" title="Dia do culto (vazio = o mais recente)">
+    <button id="scan" class="primary">Procurar</button>
+  </div>
+  <div id="scanout"></div>
+</section>
+
+<!-- 2 -->
+<section id="v-preparar" class="view">
+  <h1>Preparar</h1>
+  <p class="sub" id="prepsel"></p>
+  <ol class="checks" id="checks"></ol>
+  <div class="row"><button id="prep" class="primary">Preparar tudo</button><span class="hint" id="prephint"></span></div>
+  <div class="card" id="aibox">
+    <h3>Sugestões do Claude</h3>
+    <p>O Claude lê a pregação inteira (palavras, volume, reações da igreja e quem está na tela) e sugere o que cortar e os 5 melhores cortes para Reels/Shorts.</p>
+    <div class="row"><button id="ai">Pedir sugestões</button><span class="hint" id="aihint"></span></div>
+    <div id="aichat" class="note" hidden>
+      Neste computador o Claude trabalha pelo chat. Abra o app <b>Claude</b> na pasta <b>Kit IDE</b> e escreva:
+      <div class="copy"><code>sugere os cortes</code><button data-copy="sugere os cortes">Copiar</button></div>
+      Esta tela atualiza sozinha quando ele terminar.
+    </div>
+  </div>
+</section>
+
+<!-- 3 -->
+<section id="v-pregacao" class="view wide">
+  <div class="split">
+    <div class="left">
+      <video id="player" controls preload="metadata"></video>
+      <div id="tl" class="timeline"><div class="lane l-cut"></div><div class="lane l-clip"></div><div class="ph"></div></div>
+      <div class="row tools">
+        <span class="time" id="now">0:00:00</span>
+        <button id="setStart">Começo da pregação aqui</button>
+        <button id="setEnd">Fim aqui</button>
+        <span class="sep"></span>
+        <button id="cutIn">Cortar a partir daqui</button>
+        <button id="cutOut" disabled>…até aqui</button>
+      </div>
+      <div class="row"><input id="q" class="grow" placeholder="Buscar na transcrição"></div>
+      <div id="tr" class="transcript"></div>
+    </div>
+    <div class="right">
+      <div class="head"><h2>O que sai da pregação</h2><span class="hint" id="cutsum"></span></div>
+      <p class="sub small">Desligue o que deve ficar. Clique num item para assistir.</p>
+      <div id="cuts" class="list"></div>
+    </div>
+  </div>
+</section>
+
+<!-- 4 -->
+<section id="v-cortes" class="view wide">
+  <div class="head"><h1>Cortes para Reels e Shorts</h1>
+    <button id="mkclips" class="primary">Gerar cortes marcados</button></div>
+  <p class="sub">Verticais, com legenda, título no começo e o logo no fim. Ajuste o título ou o tempo e gere.</p>
+  <div class="split2">
+    <div class="pv"><video id="cplayer" controls preload="metadata"></video><div class="hint" id="cpinfo"></div></div>
+    <div id="clips" class="clips"></div>
+  </div>
+  <h2 class="mt">Prontos</h2>
+  <div id="clipsout" class="outs"></div>
+</section>
+
+<!-- 5 -->
+<section id="v-publicar" class="view">
+  <h1>Publicar</h1>
+  <div class="form">
+    <label>Pregador<input id="m-pregador"></label>
+    <label>Tema<input id="m-tema"></label>
+    <label>Texto base<input id="m-texto_base" placeholder="ex.: João 3:16"></label>
+    <label class="full">Título no YouTube<input id="m-titulo"></label>
+    <label class="full">Descrição<textarea id="m-descricao" rows="7"></textarea></label>
+    <label class="full">Tags (separadas por vírgula)<input id="m-tags"></label>
+  </div>
+  <div class="row"><button id="mksermon" class="primary">Renderizar pregação completa</button><span class="hint" id="sermhint"></span></div>
+  <div id="sermout"></div>
+  <div class="card">
+    <h3>Postar no YouTube</h3>
+    <p>Com a pregação e os cortes prontos, peça ao Claude no chat:</p>
+    <div class="copy"><code>posta a pregação e os cortes no YouTube</code><button data-copy="posta a pregação e os cortes no YouTube">Copiar</button></div>
+    <p class="hint">Ele usa o título e a descrição desta tela, sobe a pregação no canal e os cortes como Shorts.</p>
+  </div>
+</section>
+</main>
+
+<footer id="job" hidden>
+  <span class="spin"></span><b id="jobstep"></b><span id="jobmsg"></span>
+  <button class="link" id="joblog">ver detalhes</button>
+  <pre id="jobpre" hidden></pre>
+</footer>
+<script src="/app.js"></script>
+</body>
+</html>

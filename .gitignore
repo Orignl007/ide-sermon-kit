@@ -1,0 +1,4 @@
+work/*
+!work/LEIA.txt
+__pycache__/
+*.pyc

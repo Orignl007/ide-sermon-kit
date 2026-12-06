@@ -1,0 +1,89 @@
+{
+  "_note": "Look of the vertical clips. Default is clean and neutral; the VidEditor session tunes it from Phill's reference videos. Times in seconds, sizes in px of the 1080x1920 frame, y as a share of the height (0 = top).",
+  "version": 1,
+  "size": [
+    1080,
+    1920
+  ],
+  "fps": 30,
+  "length": {
+    "min": 30,
+    "max": 90
+  },
+  "reframe": {
+    "layout": "crop",
+    "fallback": "fit_blur",
+    "smooth": 1.5,
+    "face_y": 0.36,
+    "sample_fps": 4
+  },
+  "jump_cuts": {
+    "min_gap": 0.35,
+    "pad": 0.08,
+    "punch_in": 1.08,
+    "punch_every": 2,
+    "fade": 0.012
+  },
+  "fillers": [
+    "ã",
+    "ah",
+    "ahn",
+    "hã",
+    "hum",
+    "éé",
+    "eee",
+    "ééé"
+  ],
+  "captions": {
+    "font": "Poppins ExtraBold",
+    "size": 84,
+    "case": "upper",
+    "max_words": 3,
+    "max_chars": 18,
+    "color": "#FFFFFF",
+    "active": "#F5C518",
+    "outline": 5,
+    "outline_color": "#000000",
+    "shadow": 0,
+    "y": 0.7
+  },
+  "hook": {
+    "seconds": 3.5,
+    "font": "Poppins ExtraBold",
+    "size": 70,
+    "case": "none",
+    "color": "#111111",
+    "box": "#FFFFFF",
+    "y": 0.13,
+    "max_chars": 24
+  },
+  "name_tag": {
+    "show": true,
+    "from": 1.0,
+    "seconds": 3.0,
+    "font": "Poppins SemiBold",
+    "size": 50,
+    "color": "#FFFFFF",
+    "y": 0.8
+  },
+  "end_card": {
+    "seconds": 2.2,
+    "fade": 0.35,
+    "bg": "#0B0B0B",
+    "logo": "assets/logo-ide.png",
+    "logo_width": 640,
+    "text": "Assista à pregação completa\nno YouTube @ad-ide",
+    "font": "Poppins SemiBold",
+    "size": 54,
+    "color": "#FFFFFF",
+    "y": 0.66
+  },
+  "audio": {
+    "lufs": -14,
+    "true_peak": -1.5
+  },
+  "video": {
+    "crf": 20,
+    "preset": "medium"
+  }
+}

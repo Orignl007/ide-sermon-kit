@@ -1,0 +1,23 @@
+{
+  "church": "Assembleia de Deus IDE - Fazei Discípulos (Ministério IDE), Orlando",
+  "channel_name": "Assembleia de Deus IDE-Fazei Discípulos",
+  "channel_handle": "@ad-ide",
+  "channel_id": "UC5wHrcyf8Fjo5hFVun0eRgg",
+  "intro": "assets/intro.mp4",
+  "outro": "assets/intro.mp4",
+  "output_folder": "%USERPROFILE%\\Videos\\Sermoes IDE",
+  "visibility": "PUBLIC",
+  "title_template": "{tema} | {pregador} | AD IDE Orlando",
+  "description_footer": "Assembleia de Deus IDE - Fazei Discípulos\n2160 N Hiawassee Rd, Orlando, FL 32818\nInscreva-se no canal e ative o sininho para não perder as próximas mensagens.",
+  "tags": [
+    "Assembleia de Deus",
+    "AD IDE",
+    "Ministério IDE",
+    "Orlando",
+    "pregação",
+    "culto",
+    "igreja brasileira em Orlando"
+  ],
+  "update_repo": "Orignl007/ide-sermon-kit",
+  "update_branch": "main"
+}
