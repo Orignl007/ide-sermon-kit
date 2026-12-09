@@ -102,6 +102,21 @@ def durations(job, files):
     return cache
 
 
+def concurrency():
+    """Remotion tabs at once: half the CPU threads, but ~2.5 GB of RAM each (an 8 GB PC gets 3, not 6)."""
+    import ctypes, os
+
+    class MS(ctypes.Structure):
+        _fields_ = [("l", ctypes.c_ulong), ("load", ctypes.c_ulong), ("total", ctypes.c_ulonglong)] +                    [(n, ctypes.c_ulonglong) for n in ("avail", "tp", "ap", "tv", "av", "ae")]
+    try:
+        m = MS(); m.l = ctypes.sizeof(MS)
+        ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m))
+        ram = m.total / 2 ** 30
+    except Exception:
+        ram = 8
+    return max(1, min((os.cpu_count() or 4) // 2, int(ram // 2.5)))
+
+
 def npx():
     return shutil.which("npx.cmd") or shutil.which("npx") or "npx"
 
@@ -112,6 +127,8 @@ def render(job, out, still=None, log=print):
     t0 = time.time()
     base = [npx(), "remotion"]
     common = ["src/index.ts", "Clip", f"--props={job / 'props.json'}", f"--public-dir={job}", "--log=error"]
+    if still is None:
+        common.append(f"--concurrency={concurrency()}")
     if still is not None:
         cmd = base + ["still", *common[:2], str(out), f"--frame={int(still * e['fps'])}", *common[2:]]
         subprocess.run(cmd, cwd=str(CLIPS), check=True, shell=False)
