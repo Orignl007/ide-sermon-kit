@@ -16,7 +16,12 @@ if (-not $py) {
 # 2. ffmpeg + ffprobe
 if (-not (Test-Cmd ffmpeg) -or -not (Test-Cmd ffprobe)) {
   if ($Check) { Write-Host 'MISSING  ffmpeg'; $ok = $false }
-  else { winget install -e --id Gyan.FFmpeg --accept-package-agreements --accept-source-agreements --silent; Refresh-Path }
+  else {
+    winget install -e --id Gyan.FFmpeg --accept-package-agreements --accept-source-agreements --silent; Refresh-Path
+    # from an admin window winget refuses this user-scope package ("not permitted from an administrator context"): go machine-wide
+    if (-not (Test-Cmd ffmpeg)) { winget install -e --id Gyan.FFmpeg --scope machine --accept-package-agreements --accept-source-agreements --silent; Refresh-Path }
+    if (-not (Test-Cmd ffmpeg)) { Write-Host 'MISSING  ffmpeg (winget failed: install it from https://www.gyan.dev/ffmpeg/builds/ )'; $ok = $false }
+  }
 } else { Write-Host 'OK       ffmpeg' }
 # 3. faster-whisper (transcription)
 $fw = (& py -3.12 -c "import faster_whisper; print('ok')" 2>$null) -eq 'ok'
