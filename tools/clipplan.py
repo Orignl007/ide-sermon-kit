@@ -191,10 +191,23 @@ def plan(src, a, b, slug, title="", name="", transcript=None, track=0, extra=Non
             x = float(np.interp(tt, ptimes, pxs)) if len(ptimes) else 0.5
             cam.append({"t": round(g["at"] + tt - (s - a), 3), "x": round(x, 4)})
     # extract the source range (no audio, keyframe every 0.5 s so Remotion seeks fast)
-    if not (job / "src.mp4").exists() or extra.get("_fresh"):
-        subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", f"{a:.3f}", "-to", f"{spans[-1][1] + 0.5:.3f}", "-i", src,
+    # reuse the cut only if it is the same recording and covers this range (the slugs repeat every week, and a longer
+    # range on an old cut freezes the picture where the old cut ends)
+    s_end = round(spans[-1][1] + 0.5, 3)
+    meta_p = job / "src.json"
+    try:
+        have = json.loads(meta_p.read_text(encoding="utf-8"))
+    except Exception:
+        have = {}
+    same = (job / "src.mp4").exists() and have.get("source") == str(src) and abs(have.get("from", -1) - a) < 0.01 \
+        and have.get("to", 0) >= s_end - 0.01
+    if not same or extra.get("_fresh"):
+        meta_p.unlink(missing_ok=True)
+        (job / "durs.json").unlink(missing_ok=True)  # cached lengths of the old files
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", f"{a:.3f}", "-to", f"{s_end:.3f}", "-i", src,
                         "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "16", "-g", "15", "-pix_fmt", "yuv420p",
                         str(job / "src.mp4")], check=True)
+        meta_p.write_text(json.dumps({"source": str(src), "from": a, "to": s_end}), encoding="utf-8")
     import director  # decides cards / emphasis / fx / sfx / music from the words + extra (style rules)
     ex = dict(extra)  # extra times are SOURCE seconds (as in the sheet); the director works in clip seconds
     for k in ("cartoes", "radio", "pb", "flash"):

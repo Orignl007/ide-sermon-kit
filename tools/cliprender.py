@@ -124,6 +124,14 @@ def npx():
 def render(job, out, still=None, log=print):
     job, cfg = Path(job).resolve(), v3()
     e = props(job, cfg)
+    need = max((g["src_out"] for g in e.get("segments") or []), default=0)
+    try:
+        have = float(subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0",
+                                              str(job / e["source"]["file"])], timeout=20).strip())
+    except Exception:
+        have = 0
+    if have and have < need - 0.2:  # the picture would freeze where the source cut ends
+        sys.exit(f"src.mp4 has {have:.1f}s but the plan needs {need:.1f}s: plan the clip again (clipplan.py)")
     t0 = time.time()
     base = [npx(), "remotion"]
     common = ["src/index.ts", "Clip", f"--props={job / 'props.json'}", f"--public-dir={job}", "--log=error"]
