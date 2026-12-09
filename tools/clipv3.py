@@ -23,9 +23,10 @@ if __name__ == "__main__":
     ap.add_argument("source"); ap.add_argument("start", type=float); ap.add_argument("end", type=float); ap.add_argument("out")
     ap.add_argument("--slug", required=True); ap.add_argument("--title", default=""); ap.add_argument("--name", default="")
     ap.add_argument("--track", type=int, default=0); ap.add_argument("--transcript"); ap.add_argument("--extra")
+    ap.add_argument("--variant", default="")
     x = ap.parse_args()
     import clipplan, cliprender
     job, _ = clipplan.plan(x.source, x.start, x.end, x.slug, x.title, x.name, x.transcript, x.track,
-                           json.loads(x.extra) if x.extra else None)
+                           json.loads(x.extra) if x.extra else None, variant=x.variant)
     (job / "out.txt").write_text(x.out, encoding="utf-8")
     cliprender.render(job, x.out)

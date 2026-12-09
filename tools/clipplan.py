@@ -128,10 +128,27 @@ def build_voice(job, edit):
     return job / "voice.wav"
 
 
+def deep(base, over):
+    """over merged into base (dicts recursively), base untouched."""
+    out = dict(base)
+    for k, v in (over or {}).items():
+        out[k] = deep(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
+    return out
+
+
+def hook_v3(v3):
+    """The opening hook of the full sermon: 16:9, louder music, no B&W / radio (style/clips.json v3.hook)."""
+    return deep(v3, {k: v for k, v in (v3.get("hook") or {}).items() if not k.startswith("_")})
+
+
 # ---------- plan ----------
-def plan(src, a, b, slug, title="", name="", transcript=None, track=0, extra=None, log=print):
+def plan(src, a, b, slug, title="", name="", transcript=None, track=0, extra=None, log=print, variant=""):
     st, v3 = style()
     extra = extra or {}
+    if variant == "hook":
+        v3 = hook_v3(v3)
+        st = dict(st, size=v3["size"])
+        extra = {k: v for k, v in extra.items() if k not in ("radio", "pb")}
     transcript = transcript or str(KIT / "work/culto.json")
     job = KIT / "work/clips" / slug
     job.mkdir(parents=True, exist_ok=True)
@@ -184,13 +201,15 @@ def plan(src, a, b, slug, title="", name="", transcript=None, track=0, extra=Non
         ex[k] = [dict(r, **{"from": round(to_out(float(r["from"])), 3), "to": round(to_out(float(r.get("to", r["from"]))), 3)})
                  for r in (extra.get(k) or []) if "from" in r]
     ev = director.direct(outw, dur, ex, v3, segments=seg, title=title)
+    if variant == "hook":  # land on a hit going into the intro
+        ev["sfx"].append({"t": round(max(0.0, dur - 0.12), 3), "sound": "boom", "gain_db": v3.get("end_boom_db", -8)})
     write_voice(src, a, spans[-1][1] + 0.5, track, job, v3)
     edit = {"version": 3, "fps": st["fps"], "size": st["size"], "duration": dur, "title": title, "name": name,
             "source": {"file": "src.mp4", "w": pr["width"], "h": pr["height"], "face_y": round(float(face_y), 4),
                        "face_cover": round(float(cover), 3)},
             "segments": seg, "shots": ev["shots"], "camera": cam, "words": ev["words"], "cards": ev["cards"], "fx": ev["fx"],
             "radio": ev["radio"], "sfx": ev["sfx"], "music": ev["music"], "voice": "voice.wav", "style": v3.get("look_id", "ide"),
-            "from": a, "to": b, "spans": spans, "extra": extra, "words_all": outw}
+            "from": a, "to": b, "spans": spans, "extra": extra, "words_all": outw, "variant": variant}
     (job / "edit.json").write_text(json.dumps(edit, ensure_ascii=False, indent=1), encoding="utf-8")
     (job / "edit.auto.json").write_text(json.dumps(edit, ensure_ascii=False), encoding="utf-8")  # learn.py compares
     build_voice(job, edit)
@@ -203,5 +222,7 @@ if __name__ == "__main__":
     ap.add_argument("source"); ap.add_argument("start", type=float); ap.add_argument("end", type=float); ap.add_argument("slug")
     ap.add_argument("--title", default=""); ap.add_argument("--name", default="")
     ap.add_argument("--transcript"); ap.add_argument("--track", type=int, default=0); ap.add_argument("--extra")
+    ap.add_argument("--variant", default="")
     x = ap.parse_args()
-    plan(x.source, x.start, x.end, x.slug, x.title, x.name, x.transcript, x.track, json.loads(x.extra) if x.extra else None)
+    plan(x.source, x.start, x.end, x.slug, x.title, x.name, x.transcript, x.track, json.loads(x.extra) if x.extra else None,
+         variant=x.variant)

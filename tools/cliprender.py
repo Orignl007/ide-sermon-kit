@@ -45,6 +45,9 @@ def resolve(name, salt, cfg):
 
 def props(job, cfg):
     e = json.loads((job / "edit.json").read_text(encoding="utf-8"))
+    if e.get("variant") == "hook":
+        import clipplan
+        cfg = clipplan.hook_v3(cfg)
     if not e.get("voice_live"):  # an older edit: one voice file built from the segments
         import clipplan
         clipplan.build_voice(job, e)
@@ -63,7 +66,9 @@ def props(job, cfg):
         x["file"] = x.get("file") or place(resolve(x["sound"], f"{job.name}{i}{x['sound']}", cfg))
     if e.get("music") and not e["music"].get("file"):
         pick = e["music"].get("pick")
-        e["music"]["file"] = place(Path(pick) if pick and Path(pick).is_file() else resolve(e["music"]["sound"], job.name, cfg))
+        src = Path(pick) if pick and Path(pick).is_file() else resolve(e["music"]["sound"], job.name, cfg)
+        e["music"]["file"] = place(src)
+        e["music"]["src"] = src.name if src else None
     for x in e.get("blocks") or []:  # Ajustar: a sound picked from the library ("lib/<id>") is copied next to the clip
         if str(x.get("file", "")).startswith("lib/"):
             import sfxlib

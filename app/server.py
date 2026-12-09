@@ -149,10 +149,37 @@ def sermon_steps():
     plan = {"source": sess["source"], "start": sm["from"], "end": sm["to"], "audio_track": int(sess.get("track", 0)),
             "cuts": [[c["from"], c["to"]] for c in sug.get("cuts", []) if c.get("on")],
             "transcript": "work/culto.json", "out": str(out)}
+    hook = hook_step(sess, sug)
+    if hook:
+        plan["hook"] = str(WORK / "hook.mp4")
     wj(WORK / "plan.json", plan)
     sess["sermon_out"] = str(out)
     wj(WORK / "session.json", sess)
-    return [("Renderizando a pregação", [PY, "tools/render.py", "work/plan.json"])]
+    return hook + [("Renderizando a pregação", [PY, "tools/render.py", "work/plan.json"])]
+
+
+def hook_step(sess, sug):
+    """The 8-25 s opening hook (16:9, before the intro): suggest.json "hook", else the first clip's start.
+    Rendered once per range; [] without the v3 clip engine."""
+    if not V3:
+        return []
+    cfg = (rj(KIT / "style/clips.json", {}).get("v3") or {}).get("hook") or {}
+    hk = sug.get("hook")
+    if not hk:  # no hook picked: the start of the best clip
+        c = next((c for c in sug.get("clips", []) if c.get("on")), None)
+        if not c:
+            return []
+        hk = {"from": c["from"], "to": min(c["to"], c["from"] + cfg.get("fallback_seconds", 15)), "enfase": c.get("enfase", [])}
+    a = float(hk["from"])
+    b = min(float(hk["to"]), a + cfg.get("max_seconds", 25))
+    extra = {k: hk.get(k, []) for k in ("enfase", "cartoes", "flash")}
+    sig = {"source": sess["source"], "from": a, "to": b, "extra": extra}
+    if (WORK / "hook.mp4").exists() and rj(WORK / "hook.json", {}) == sig:
+        return []
+    wj(WORK / "hook.json", sig)
+    return [("Abertura (gancho)", [PY, "tools/clipv3.py", sess["source"], str(a), str(b), str(WORK / "hook.mp4"),
+                                   "--slug", "gancho", "--variant", "hook", "--track", str(sess.get("track", 0)),
+                                   "--extra", json.dumps(extra, ensure_ascii=False)])]
 
 
 def render_clips(only=None):
@@ -296,7 +323,10 @@ def ask_post(b):
     sug = rj(WORK / "suggest.json", {}) or {}
     if b.get("meta"):
         sug["meta"] = {**sug.get("meta", {}), **b["meta"]}
-        wj(WORK / "suggest.json", sug)
+    cred = hook_credit()
+    if cred and cred not in sug.get("meta", {}).get("descricao", ""):
+        sug.setdefault("meta", {})["descricao"] = (sug["meta"].get("descricao", "").rstrip() + "\n\n" + cred).strip()
+    wj(WORK / "suggest.json", sug)
     sess = rj(WORK / "session.json", {}) or {}
     have = sess.get("clip_out") or {}
     clips = [i for i in b.get("clips", []) if str(i) in have]
@@ -318,6 +348,15 @@ def ask_post(b):
             post["rerender"] = True
     wj(WORK / "post.json", post)
     return post
+
+
+def hook_credit():
+    """CC-BY credit line for the music under the opening hook, if the sermon has one."""
+    plan = rj(WORK / "plan.json", {}) or {}
+    if not plan.get("hook"):
+        return ""
+    src = ((rj(WORK / "clips/gancho/props.json", {}) or {}).get("music") or {}).get("src")
+    return (rj(KIT / "assets/music/hook/credits.json", {}) or {}).get(src or "", "")
 
 
 def spawn(args):

@@ -30,7 +30,7 @@ function rvRun(A) {
   // the whole road from the start: the clip steps are named per clip once they exist
   const names = [...AUTO_STEPS];
   const clipSteps = steps.filter(x => /^Corte /.test(x.label)).map(x => x.label);
-  names.push(...(clipSteps.length ? clipSteps : ["Os 5 cortes"]), "Renderizando a pregação", "Miniaturas");
+  names.push(...(clipSteps.length ? clipSteps : ["Os 5 cortes"]), "Abertura (gancho)", "Renderizando a pregação", "Miniaturas");
   steps.forEach(x => { if (!names.includes(x.label)) names.push(x.label); });
   $("#rv-runh").textContent = A.stage === "erro" ? "A edição parou" : "Editando o culto…";
   $("#rv-runsub").textContent = A.recording

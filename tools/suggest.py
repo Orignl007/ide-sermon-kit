@@ -72,6 +72,20 @@ def check(data):
                       "legenda": str(c.get("legenda", ""))[:600]})
     data["cuts"] = merged
     data["clips"] = clips[:8]
+    hk = data.get("hook")  # the 8-25 s opening before the intro (16:9); dropped if it can't be used
+    if hk:
+        a, b = float(hk.get("from", 0)), float(hk.get("to", 0))
+        b = min(b, a + 25)
+        ok = b - a >= 6 and s0 - 1 <= a and b <= s1 + 1 and not any(a < x["to"] and b > x["from"] and x["on"] for x in merged)
+        data["hook"] = {"from": round(a, 2), "to": round(b, 2), "why": str(hk.get("why", ""))[:200],
+                        "enfase": [str(w)[:30] for w in (hk.get("enfase") or [])][:2],
+                        "cartoes": [{"from": round(float(k["from"]), 2), "to": round(float(k["to"]), 2),
+                                     "text": str(k.get("text", ""))[:40]}
+                                    for k in (hk.get("cartoes") or []) if a <= float(k.get("from", -1)) < b][:1]} if ok else None
+        if not ok:
+            print("  gancho ignorado (fora da pregação, dentro de um corte ou curto demais)")
+        else:
+            print(f"  gancho {b - a:.0f}s")
     meta = data.get("meta") or {}
     for k in ("tema", "pregador", "texto_base", "titulo", "descricao"):
         meta.setdefault(k, "")

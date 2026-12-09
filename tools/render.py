@@ -10,7 +10,8 @@ plan.json:
    "audio_track": 0,                          # optional, OBS can record several tracks
    "transcript": "work/culto.json",           # optional: also writes subtitles (.srt) for the final video
    "out": "C:/Users/<you>/Videos/Sermoes IDE/2026-12-06 Titulo.mp4"}
-Intro and outro come from kit.json (assets/intro.mp4 by default).
+Intro and outro come from kit.json (assets/intro.mp4 by default). "hook": an optional 8-25 s 16:9 opening
+(tools/clipv3.py --variant hook) played before the intro, hard cut into it.
 
 Joins: intro -> sermon is a J-cut (the sermon's sound fades in under the last 2 s of the intro while the picture
 cross-fades over the last 1 s); sermon -> outro mirrors it (L-cut). Inner cuts are plain cuts with 15 ms fades.
@@ -96,6 +97,15 @@ def build(plan, test=False):
     fv.append(f"[vx1][ov]xfade=transition=fade:duration={xv_out:.3f}:offset={off2:.3f}[vout]")
     fa.append(f"[ia][ma]acrossfade=d={XA}:c1=qsin:c2=qsin[ax1]")
     fa.append(f"[ax1][oa]acrossfade=d={XA}:c1=qsin:c2=qsin[aout]")
+    dh = 0.0
+    if plan.get("hook") and Path(plan["hook"]).exists():  # the opening hook, then a hard cut into the intro
+        args += ["-i", plan["hook"]]
+        dh = probe_dur(plan["hook"])
+        fv[-1] = fv[-1].replace("[vout]", "[vmain]")
+        fa[-1] = fa[-1].replace("[aout]", "[amain]")
+        fv += [f"[3:v]{norm_v},trim=duration={dh:.3f}[hv]", f"[vmain]settb=AVTB,fps={FPS}[vm2]", "[hv][vm2]concat=n=2:v=1:a=0[vout]"]
+        fa += [f"[3:a]{norm_a},volume=-2dB,atrim=duration={dh:.3f},afade=t=out:st={max(0, dh - 0.04):.3f}:d=0.04[ha]",
+               "[ha][amain]concat=n=2:v=0:a=1[aout]"]
     out = plan["out"]
     if test:
         out = str(Path(out).with_name(Path(out).stem + "_TESTE.mp4"))
@@ -108,8 +118,8 @@ def build(plan, test=False):
         ["ffmpeg", "-hide_banner", "-y", "-i", va, "-i", aa, "-map", "0:v", "-map", "1:a", "-c", "copy",
          "-movflags", "+faststart", out],
     ]
-    total = di + lv + do - xv_in - xv_out
-    return cmds, out, total, keeps, off1 + xv_in
+    total = dh + di + lv + do - xv_in - xv_out
+    return cmds, out, total, keeps, dh + off1 + xv_in
 
 
 def srt(transcript, keeps, t_class, path):

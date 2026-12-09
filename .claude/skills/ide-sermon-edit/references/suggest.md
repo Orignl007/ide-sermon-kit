@@ -24,6 +24,8 @@ manda pra alguém que precisa ouvir isso.
 
 #adide #pregação #fé"}
   ],
+  "hook": {"from": 3116.4, "to": 3129.0, "why": "A frase que prende: 'não é só para o pastor... é para toda a igreja'",
+           "enfase": ["pastor", "toda"], "cartoes": []},
   "meta": {"tema": "", "pregador": "", "texto_base": "", "titulo": "", "descricao": "", "tags": [], "thumb_text": ""}
 }
 ```
@@ -87,6 +89,17 @@ the kit picks the 2 biggest sentence turns itself.
 ("salva pra lembrar", "manda pra alguém que precisa ouvir isso", "comenta amém se…" only when honest), then 3–6
 lowercase hashtags. The CTA lives here, never in the video.
 `score` 1–10 = how sure you are it works alone.
+
+## The opening hook (`hook`)
+
+The full sermon on YouTube opens with its most gripping moment, BEFORE the intro (16:9, word captions,
+punch-ins, a flash, cinematic music, a hit going into the intro; no B&W, no radio voice). Pick ONE moment that
+makes a stranger stay: a build that lands ("não é só para o pastor… não é só para os líderes… é para toda a
+igreja!"), a bold claim, a question that stings. A complete thought, ends on its strongest word; starts on a fresh
+sentence. As long as the moment needs: a punchy line 8-12 s, a build that lands 20-25 s (never past 25 s; cut at
+25). Don't pad a short line, don't cut a build before it lands. From the kept sermon (not inside a cut); it may overlap a clip, but prefer a
+different line from clip 1 so the video and the Short don't open the same. `enfase`: 1-2 key words; `cartoes`
+rarely (a hook is fast). No `hook` → the first 15 s of the first clip.
 
 ## Meta
 
