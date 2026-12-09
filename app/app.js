@@ -230,16 +230,18 @@ function drawClips() {
   useProxy(CP);
   $("#clips").innerHTML = SUG.clips.map((c, i) => `<div class="clip ${c.on ? "" : "off"}" data-i="${i}">
     <div class="n">${i + 1}</div>
-    <div><input class="title" value="${esc(c.title)}" maxlength="60" placeholder="Título que aparece no começo">
+    <div><input class="title" value="${esc(c.title)}" maxlength="60" placeholder="Nome do corte">
       <div class="meta"><button class="play">▶ Assistir</button>
         <input class="f" value="${hms(c.from)}" title="Começo"> → <input class="t2" value="${hms(c.to)}" title="Fim">
         <span class="badge dur">${ms(c.to - c.from)}</span><span class="badge">nota ${c.score}/10</span>
         ${S.clips_out[i]?.exists ? '<span class="badge">gerado</span>' : ""}</div>
-      <div class="why">${esc(c.why)}</div></div>
+      <div class="why">${esc(c.why)}</div>
+      ${c.legenda ? `<details class="leg"><summary>Legenda do post</summary><textarea readonly rows="5">${esc(c.legenda)}</textarea><button class="copy">Copiar</button></details>` : ""}</div>
     <label class="sw" title="Gerar este"><input type="checkbox" ${c.on ? "checked" : ""}><span></span></label></div>`).join("");
   $$("#clips .clip").forEach(el => {
     const c = SUG.clips[+el.dataset.i];
     $(".title", el).oninput = e => { c.title = e.target.value; save(); };
+    const cp = $(".copy", el); if (cp) cp.onclick = () => { navigator.clipboard.writeText(c.legenda); cp.textContent = "Copiado"; };
     $(".play", el).onclick = () => { CP.currentTime = Math.max(0, c.from - off); stopAt = c.to; CP.play(); $("#cpinfo").textContent = `Corte ${+el.dataset.i + 1}: ${c.title}`; };
     const upd = () => { const a = parseT($(".f", el).value), b = parseT($(".t2", el).value); if (a != null && b != null && b > a) { c.from = a; c.to = b; $(".dur", el).textContent = ms(b - a); save(); } };
     $(".f", el).onchange = upd; $(".t2", el).onchange = upd;

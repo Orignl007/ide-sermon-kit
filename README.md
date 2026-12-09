@@ -10,8 +10,8 @@ com o Claude fazendo o trabalho pesado.
    (amém, palmas, risos), onde ele aparece na tela.
 3. O Claude sugere **o que tirar** da pregação (avisos, assuntos internos, tempo morto, piadas da casa) e
    **os 5 melhores trechos** para cortes. Você revisa tudo no app: liga, desliga, ajusta.
-4. Gera os cortes verticais: tira as pausas, segue o rosto do pregador, legenda palavra por palavra, título no começo
-   e o logo do IDE no fim.
+4. Gera os cortes verticais: tira as pausas, segue o rosto do pregador, texto palavra por palavra com 2-3 palavras
+   em destaque e um cartão com a frase mais forte. Sem tela final (prende mais quem assiste); o convite fica na legenda do post.
 5. Renderiza a pregação completa em 1080p com a vinheta do IDE no começo e no fim, e legenda (.srt).
 6. O Claude posta a pregação e os cortes (como Shorts) no canal.
 

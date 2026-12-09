@@ -13,7 +13,13 @@ Output: `work/suggest.json`, exactly this shape (times in SOURCE seconds, as in 
     {"from": 2600.0, "to": 2655.0, "kind": "aviso", "why": "Avisos da semana e oferta, não é a pregação", "on": true}
   ],
   "clips": [
-    {"from": 3010.2, "to": 3068.9, "title": "Deus não desistiu de você", "why": "Clímax: frase forte, igreja reagiu", "score": 9, "on": true}
+    {"from": 3010.2, "to": 3068.9, "title": "Deus não desistiu de você", "why": "Clímax: frase forte, igreja reagiu", "score": 9, "on": true,
+     "enfase": ["desistiu", "você"], "cartoes": [{"from": 3041.0, "to": 3043.0, "text": "ele não desistiu."}],
+     "legenda": "você achou que ele tinha desistido?
+
+manda pra alguém que precisa ouvir isso.
+
+#adide #pregação #fé"}
   ],
   "meta": {"tema": "", "pregador": "", "texto_base": "", "titulo": "", "descricao": "", "tags": []}
 }
@@ -40,11 +46,16 @@ Rules:
 ## The 5 clips (`clips`)
 
 Vertical clips (Reels / Shorts / TikTok) for people who never heard this preacher. Each one must work ALONE.
+Engagement decides everything here. The full rules are in the Editor's guide `video-church-sermon-clips`; this is the
+part you need:
 
-Pick 5 (best first), each 30–90 s:
-1. **Starts strong.** The first sentence is a hook: a question, a strong statement, the start of a story. Never start
-   with "e", "então", "porque", "ok", or in the middle of a thought.
-2. **Ends complete.** The last sentence lands the point (a conclusion, the punchline, the verse). Never end on a question
+Pick 5 (best first), each 30–90 s, **under 60 s when the idea fits**:
+1. **The hook is the first sentence, heard at second 0.** It is a question or claim aimed at "você" ("Qual foi a última
+   vez que você…?", "Você não é todo mundo"), a dare, or the start of a story with a payoff. If the strongest line
+   comes later, START the clip there. Never start with "e", "então", "porque", "ok", "aleluia", a greeting, or in
+   the middle of a thought.
+2. **It ends on the most quotable line** (12 words or fewer, a conclusion, the punchline, the verse). Choose the
+   last line first. Nothing after it: the clip stops on that word (there is no outro). Never end on a question
    that the next minute answers.
 3. **One idea.** Someone who saw nothing else understands it.
 4. **Signals help but don't decide:** `+dB` and `REAÇÃO` mark the moments of strength; the words decide.
@@ -58,7 +69,15 @@ Pick 5 (best first), each 30–90 s:
    build one of the 5 clips around each of them (stretch it to 30–90 s on sentence edges so it works alone), unless
    it truly can't stand alone: then say why in that clip's `why`.
 
-`title` = the hook text shown on top of the clip for 3 s: max 6 words, Portuguese, no emoji, no clickbait lies.
+`title` = the clip's name and file name (max 6 words, Portuguese, no emoji, no clickbait lies). It is not drawn on the
+video (no title box: the spoken hook does that job).
+`enfase` = 2–3 single words from the clip's own speech (the ideas: "discernimento", "palavra", "diferente"). They show
+big, in the accent colour, the first time they are said. Never connectors ("que", "de") or "Deus/Jesus" every time.
+`cartoes` = 1 (at most 2) punch cards: the most quotable phrase of the clip, ≤5 words, lowercase, exactly as he says it.
+`from`/`to` = the source seconds while he says it (0.7–3 s). The screen goes dark with the phrase big; his voice keeps going.
+`legenda` = the post caption: line 1 the hook as a question or claim, a blank line, one call to action
+("salva pra lembrar", "manda pra alguém que precisa ouvir isso", "comenta amém se…" only when honest), then 3–6
+lowercase hashtags. The CTA lives here, never in the video.
 `score` 1–10 = how sure you are it works alone.
 
 ## Meta

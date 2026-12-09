@@ -148,7 +148,9 @@ def render_clips(only=None):
         outs[str(i)] = str(out)
         steps.append((f"Corte {i + 1}: {c.get('title', '')}",
                       [PY, "tools/clip.py", sess["source"], str(c["from"]), str(c["to"]), str(out),
-                       "--title", c.get("title", ""), "--name", name, "--track", str(sess.get("track", 0))]))
+                       "--title", c.get("title", ""), "--name", name, "--track", str(sess.get("track", 0)),
+                       "--extra", json.dumps({"enfase": c.get("enfase", []), "cartoes": c.get("cartoes", [])},
+                                             ensure_ascii=False)]))
     if not steps:
         return False
     sess.setdefault("clip_out", {}).update(outs)

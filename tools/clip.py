@@ -7,8 +7,10 @@ What it does (every look choice comes from style/clips.json):
   1. Jump cuts: keeps only the speech (word timestamps), drops silences > min_gap and filler sounds ("ãh", "hum").
   2. Reframe: follows the preacher's face (YuNet) with a smooth pan; every 2nd cut punches in a little so the jump
      cut doesn't look like a glitch. No face found -> the whole 16:9 frame over a blurred copy (fit_blur).
-  3. Captions word by word (current word highlighted), hook title on top for the first seconds, name tag.
-  4. End card with the IDE logo, audio levelled for phones (-14 LUFS).
+  3. Text (style v2, from Phill's "Cortes pregação" references): words appear one by one on their onset, lowercase,
+     connectors small, 2-3 emphasis words big in the accent colour (--extra enfase), 1-2 full-screen punch cards
+     (--extra cartoes) while the voice keeps going. Optional hook title, name tag.
+  4. No outro by default (end_card.show=false: ends on the last word); audio levelled for phones (-14 LUFS).
 --test renders only the first 15 s (quick look check).
 """
 import sys as _s; _s.stdout.reconfigure(errors="replace")
@@ -134,18 +136,35 @@ def esc(t):
     return t.replace("\\", "").replace("{", "(").replace("}", ")").replace("\n", "\\N")
 
 
+KEEP_CAPS = {"deus", "jesus", "cristo", "senhor", "espírito", "santo", "pai", "bíblia"}
+
+
 def caps(text, case):
-    return text.upper() if case == "upper" else text
+    if case == "upper":
+        return text.upper()
+    if case == "lower":
+        return text if norm(text) in KEEP_CAPS else text.lower()
+    return text
 
 
-def build_ass(style, out_words, main_dur, total, title, name, path):
+STOP = {"a", "o", "as", "os", "e", "de", "do", "da", "dos", "das", "em", "no", "na", "nos", "nas", "um", "uma",
+        "uns", "umas", "que", "se", "pra", "para", "por", "pelo", "pela", "com", "ao", "aos", "à", "às", "mas", "ou",
+        "lhe", "me", "te", "nos", "é", "foi", "isso", "esse", "essa", "este", "esta", "tá", "né"}
+
+
+def build_ass(style, out_words, main_dur, total, title, name, path, emph=(), cards=()):
+    """Captions + optional hook title, name tag, punch cards and end-card text as one .ass file.
+    captions.mode "build" (style v2): words appear one by one on their onset (blur-in), lowercase, connector words
+    small, up to accent_max emphasis words big in the accent colour. Cards: full-screen colour + big text, voice on."""
     W, H = style["size"]
     c, hk, nt, ec = style["captions"], style["hook"], style["name_tag"], style["end_card"]
+    cd = style.get("cards", {})
     styles = [
         ("Cap", c["font"], c["size"], ass_color(c["color"]), ass_color(c["outline_color"]), c["outline"], c["shadow"], 1, 8),
         ("Hook", hk["font"], hk["size"], ass_color(hk["color"]), ass_color(hk["box"]), 18, 0, 3, 8),
         ("Name", nt["font"], nt["size"], ass_color(nt["color"]), "&H00000000", 3, 0, 1, 8),
         ("End", ec["font"], ec["size"], ass_color(ec["color"]), "&H00000000", 0, 0, 1, 8),
+        ("Card", cd.get("font", c["font"]), cd.get("size", 120), ass_color(cd.get("color", "#FFFFFF")), "&H00000000", 0, 0, 1, 5),
     ]
     lines = ["[Script Info]", "ScriptType: v4.00+", f"PlayResX: {W}", f"PlayResY: {H}", "WrapStyle: 0",
              "ScaledBorderAndShadow: yes", "", "[V4+ Styles]",
@@ -154,25 +173,60 @@ def build_ass(style, out_words, main_dur, total, title, name, path):
              "MarginL, MarginR, MarginV, Encoding"]
     for n, f, s, col, oc, ol, sh, bs, al in styles:
         back = oc if bs == 3 else "&H80000000"
-        lines.append(f"Style: {n},{f},{s},{col},{col},{oc},{back},0,0,0,0,100,100,0,0,{bs},{ol},{sh},{al},60,60,0,1")
+        sp = c.get("spacing", 0) if n in ("Cap", "Card") else 0
+        lines.append(f"Style: {n},{f},{s},{col},{col},{oc},{back},0,0,0,0,100,100,{sp},0,{bs},{ol},{sh},{al},80,80,0,1")
     lines += ["", "[Events]", "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"]
     ev = lambda st, en, sty, y, txt, layer=0: lines.append(
         f"Dialogue: {layer},{ts(st)},{ts(en)},{sty},,0,0,0,,{{\\pos({W // 2},{int(y * H)})\\an8}}{txt}")
+    cards = [k for k in cards if k["e"] - k["s"] >= 0.3]
+
+    def outside_cards(st, en):  # caption time left over once the cards are cut out
+        parts = [(st, en)]
+        for k in cards:
+            nxt = []
+            for a, b in parts:
+                if b <= k["s"] or a >= k["e"]:
+                    nxt.append((a, b))
+                    continue
+                if a < k["s"]:
+                    nxt.append((a, k["s"]))
+                if b > k["e"]:
+                    nxt.append((k["e"], b))
+            parts = nxt
+        return [(a, b) for a, b in parts if b - a > 0.03]
+
+    # which words get the accent: the first accent_max hits of the emphasis list
+    want, left = {norm(x) for w in emph for x in w.split()}, c.get("accent_max", 3)
+    for w in out_words:
+        w["hot"] = False
+        if left and want and norm(w["w"]) in want:
+            w["hot"], left = True, left - 1
     # word groups
     groups, cur = [], []
     for w in out_words:
         txt = caps(w["w"], c["case"])
         if cur and (len(cur) >= c["max_words"] or len(" ".join(x["t"] for x in cur) + " " + txt) > c["max_chars"]
-                    or w["s"] - cur[-1]["e"] > 0.6):
+                    or w["s"] - cur[-1]["e"] > 0.6 or w["hot"]):
             groups.append(cur)
             cur = []
-        cur.append({"t": txt, "s": w["s"], "e": w["e"]})
-        if re.search(r"[.!?]$", w["w"]):
+        cur.append({"t": txt, "s": w["s"], "e": w["e"], "hot": w["hot"], "k": norm(w["w"])})
+        if re.search(r"[.!?]$", w["w"]) or w["hot"]:
             groups.append(cur)
             cur = []
     if cur:
         groups.append(cur)
-    act = ass_color(c["active"])
+    act, acc = ass_color(c["active"]), ass_color(c.get("accent", c["active"]))
+    build = c.get("mode") == "build"
+
+    def tag(x):
+        t = esc(x["t"].rstrip(".,;:") if build else x["t"])
+        if build and x["hot"]:
+            return f"{{\\fn{c.get('emph_font', c['font'])}\\fs{c.get('emph_size', c['size'])}\\c{acc}}}{t}{{\\r}}"
+        if build and x["k"] in STOP:
+            return f"{{\\fn{c.get('small_font', c['font'])}\\fs{c.get('small_size', c['size'])}}}{t}{{\\r}}"
+        return t
+
+    blur_ms = int(c.get("in_ms", 120))
     for gi, g in enumerate(groups):
         g_end = groups[gi + 1][0]["s"] if gi + 1 < len(groups) and groups[gi + 1][0]["s"] - g[-1]["e"] < 0.4 else g[-1]["e"] + 0.15
         g_end = min(g_end, main_dur)
@@ -181,19 +235,34 @@ def build_ass(style, out_words, main_dur, total, title, name, path):
             en = g[wi + 1]["s"] if wi + 1 < len(g) else g_end
             if en <= st:
                 continue
-            txt = " ".join((f"{{\\c{act}}}{esc(x['t'])}{{\\r}}" if xi == wi else esc(x["t"])) for xi, x in enumerate(g))
-            ev(st, en, "Cap", c["y"], txt)
-    if title:
+            if build:
+                shown = [tag(x) for x in g[:wi]]
+                shown.append(f"{{\\alpha&HFF&\\blur6\\t(0,{blur_ms},\\alpha&H00&\\blur0)}}" + tag(w))
+                txt = " ".join(shown)
+            else:
+                txt = " ".join((f"{{\\c{act}}}{esc(x['t'])}{{\\r}}" if xi == wi else esc(x["t"])) for xi, x in enumerate(g))
+            for a, b in outside_cards(st, en):
+                ev(a, b, "Cap", c["y"], txt)
+    for k in cards:
+        bg = ass_color(cd.get("bg", "#000000"))
+        lines.append(f"Dialogue: 3,{ts(k['s'])},{ts(k['e'])},Card,,0,0,0,,{{\\an7\\pos(0,0)\\p1\\bord0\\shad0\\c{bg}}}"
+                     f"m 0 0 l {W} 0 {W} {H} 0 {H}{{\\p0}}")
+        words = [{"t": x, "k": norm(x), "hot": norm(x) in want} for x in k["text"].split()]
+        body = " ".join((f"{{\\c{acc}}}{esc(x['t'])}{{\\r}}" if x["hot"] else esc(x["t"])) for x in words)
+        lines.append(f"Dialogue: 4,{ts(k['s'])},{ts(k['e'])},Card,,0,0,0,,{{\\pos({W // 2},{H // 2})\\an5\\fad(60,0)}}{body}")
+    if title and hk.get("show", True):
         t = title if hk["case"] == "none" else caps(title, hk["case"])
         ev(0, min(hk["seconds"], main_dur), "Hook", hk["y"], "{\\fad(150,200)}" + esc(t), 1)
     if name and nt.get("show"):
         ev(nt["from"], min(nt["from"] + nt["seconds"], main_dur), "Name", nt["y"], "{\\fad(200,200)}" + esc(name), 1)
-    ev(main_dur, total, "End", ec["y"], "{\\fad(300,0)}" + esc(ec["text"]), 2)
+    if ec.get("show", True):
+        ev(main_dur, total, "End", ec["y"], "{\\fad(300,0)}" + esc(ec["text"]), 2)
     Path(path).write_text("\n".join(lines) + "\n", encoding="utf-8-sig")
 
 
 # ---------- render ----------
-def render(src, a, b, out, title="", name="", transcript=None, track=0, test=False, log=print):
+def render(src, a, b, out, title="", name="", transcript=None, track=0, test=False, log=print, extra=None):
+    extra = extra or {}
     st = load_style()
     W, H = st["size"]
     fps = st["fps"]
@@ -230,8 +299,23 @@ def render(src, a, b, out, title="", name="", transcript=None, track=0, test=Fal
                 outw.append({"w": w["w"], "s": w["s"] - s + t_out, "e": w["e"] - s + t_out})
         t_out += e - s
     main_dur = t_out
-    card = ec["seconds"]
-    total = main_dur + card - ec["fade"]
+    end_card = ec.get("show", True)
+    card = ec["seconds"] if end_card else 0.0
+    total = main_dur + card - ec["fade"] if end_card else main_dur
+
+    def to_out(t):  # source seconds -> seconds in the clip (jump cuts removed)
+        for s, e, t0 in seg_map:
+            if t <= e:
+                return t0 + max(0.0, t - s)
+        return main_dur
+    cards = []
+    for k in extra.get("cartoes") or []:
+        try:
+            cs, ce = to_out(float(k["from"])), to_out(float(k["to"]))
+        except (KeyError, ValueError, TypeError):
+            continue
+        if k.get("text") and ce - cs >= 0.3:
+            cards.append({"s": cs, "e": min(ce, cs + st.get("cards", {}).get("max_seconds", 3.0)), "text": k["text"]})
 
     fv, fa = [], []
     n = len(spans)
@@ -240,7 +324,7 @@ def render(src, a, b, out, title="", name="", transcript=None, track=0, test=Fal
     for i, (s, e) in enumerate(spans):
         rs, re_ = s - a, e - a
         if layout == "crop":
-            z = jc["punch_in"] if jc["punch_every"] and i % jc["punch_every"] == 1 else 1.0
+            z = rf.get("zoom", 1.0) * (jc["punch_in"] if jc["punch_every"] and i % jc["punch_every"] == 1 else 1.0)
             ch = SH / z
             cw = ch * W / H
             xpx = np.clip(pxs * SW - cw / 2, 0, SW - cw)
@@ -262,23 +346,28 @@ def render(src, a, b, out, title="", name="", transcript=None, track=0, test=Fal
                   f"setsar=1,format=yuv420p,settb=1/{fps},setpts=N/{fps}/TB[mv]")
     else:
         fv.append("[mv0]settb=1/{0},setpts=N/{0}/TB[mv]".format(fps))
+    grade = (st.get("look") or {}).get("filter")
+    fv.append(f"[mv]{grade}[mvg]" if grade else "[mv]null[mvg]")
     fa.append("".join(f"[a{i}]" for i in range(n)) + f"concat=n={n}:v=0:a=1,"
               f"loudnorm=I={au['lufs']}:TP={au['true_peak']}:LRA=9,aresample=48000,"
               f"afade=t=out:st={max(0, main_dur - 0.25):.3f}:d=0.25,apad=whole_dur={total:.3f}[aout]")
-    bgc = ec["bg"].lstrip("#")
-    logo_w = ec["logo_width"]
-    fv.append(f"color=c=0x{bgc}:s={W}x{H}:r={fps}:d={card:.3f},format=yuv420p[cbg];"
-              f"[1:v]scale={logo_w}:-1,format=rgba[logo];[cbg][logo]overlay=(W-w)/2:H*0.42-h/2:shortest=1,"
-              f"format=yuv420p,setsar=1,settb=1/{fps},setpts=N/{fps}/TB[card]")
-    fv.append(f"[mv][card]xfade=transition=fade:duration={ec['fade']:.3f}:offset={main_dur - ec['fade']:.3f}[vx]")
+    if end_card:
+        bgc = ec["bg"].lstrip("#")
+        logo_w = ec["logo_width"]
+        fv.append(f"color=c=0x{bgc}:s={W}x{H}:r={fps}:d={card:.3f},format=yuv420p[cbg];"
+                  f"[1:v]scale={logo_w}:-1,format=rgba[logo];[cbg][logo]overlay=(W-w)/2:H*0.42-h/2:shortest=1,"
+                  f"format=yuv420p,setsar=1,settb=1/{fps},setpts=N/{fps}/TB[card]")
+        fv.append(f"[mvg][card]xfade=transition=fade:duration={ec['fade']:.3f}:offset={main_dur - ec['fade']:.3f}[vx]")
+    else:
+        fv.append("[mvg]null[vx]")
     tmp = Path(tempfile.mkdtemp(prefix="ideclip_", dir=str(KIT / "work")))
     ass = tmp / "c.ass"
-    build_ass(st, outw, main_dur, total, title, name, ass)
+    build_ass(st, outw, main_dur, total, title, name, ass, extra.get("enfase") or [], cards)
     rel = ass.relative_to(KIT).as_posix()
     fv.append(f"[vx]ass=filename={rel}:fontsdir=assets/fonts[vout]")
     t_end = spans[-1][1] + 0.5
-    cmd = ["ffmpeg", "-hide_banner", "-y", "-ss", f"{a:.3f}", "-to", f"{t_end:.3f}", "-i", src,
-           "-loop", "1", "-i", str(KIT / ec["logo"]),
+    logo = ["-loop", "1", "-i", str(KIT / ec["logo"])] if end_card else []
+    cmd = ["ffmpeg", "-hide_banner", "-y", "-ss", f"{a:.3f}", "-to", f"{t_end:.3f}", "-i", src, *logo,
            "-filter_complex", ";".join(fv + fa), "-map", "[vout]", "-map", "[aout]",
            "-c:v", "libx264", "-preset", st["video"]["preset"], "-crf", str(st["video"]["crf"]), "-pix_fmt", "yuv420p",
            "-r", str(fps), "-c:a", "aac", "-b:a", "192k", "-t", f"{total:.3f}", "-movflags", "+faststart", str(out)]
@@ -293,7 +382,7 @@ def render(src, a, b, out, title="", name="", transcript=None, track=0, test=Fal
         f.unlink()
     tmp.rmdir()
     info = {"source": src, "from": a, "to": b, "spans": spans, "layout": layout, "duration": round(total, 2),
-            "title": title, "words": len(outw)}
+            "title": title, "words": len(outw), "cards": cards, "enfase": extra.get("enfase") or []}
     side = KIT / "work/clips" / (Path(out).stem + ".json")  # details for Claude, kept out of the editor's folder
     side.parent.mkdir(parents=True, exist_ok=True)
     side.write_text(json.dumps(info, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -312,5 +401,7 @@ if __name__ == "__main__":
     ap.add_argument("--transcript")
     ap.add_argument("--track", type=int, default=0)
     ap.add_argument("--test", action="store_true")
+    ap.add_argument("--extra", help='JSON: {"enfase": ["palavra"], "cartoes": [{"from": s, "to": s, "text": "..."}]}')
     x = ap.parse_args()
-    render(x.source, x.start, x.end, x.out, x.title, x.name, x.transcript, x.track, x.test)
+    render(x.source, x.start, x.end, x.out, x.title, x.name, x.transcript, x.track, x.test,
+           extra=json.loads(x.extra) if x.extra else None)

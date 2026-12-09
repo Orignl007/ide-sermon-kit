@@ -1,6 +1,6 @@
 {
-  "_note": "Look of the vertical clips. Default is clean and neutral; the Editor session tunes it from Phill's reference videos. Times in seconds, sizes in px of the 1080x1920 frame, y as a share of the height (0 = top).",
-  "version": 1,
+  "_note": "Look of the vertical clips. v2 (2026-12-08) follows Phill's 'Cortes pregação' references: word-by-word lowercase text over the body, connectors small, 2-3 accent words, 1-2 punch cards, warm grade, NO outro (Phill: outros hurt engagement). Rules: ~/.claude/skills/video/video-church-sermon-clips/GUIDE.md. Sizes in px of the 1080x1920 frame, y as a share of the height (0 = top).",
+  "version": 2,
   "size": [
     1080,
     1920
@@ -15,12 +15,13 @@
     "fallback": "fit_blur",
     "smooth": 1.5,
     "face_y": 0.36,
-    "sample_fps": 4
+    "sample_fps": 4,
+    "zoom": 1.2
   },
   "jump_cuts": {
     "min_gap": 0.35,
     "pad": 0.08,
-    "punch_in": 1.08,
+    "punch_in": 1.12,
     "punch_every": 2,
     "fade": 0.012
   },
@@ -36,16 +37,35 @@
   ],
   "captions": {
     "font": "Poppins ExtraBold",
-    "size": 84,
-    "case": "upper",
+    "size": 118,
+    "case": "lower",
     "max_words": 3,
     "max_chars": 18,
     "color": "#FFFFFF",
     "active": "#F5C518",
-    "outline": 5,
+    "outline": 0,
     "outline_color": "#000000",
-    "shadow": 0,
-    "y": 0.7
+    "shadow": 3,
+    "y": 0.56,
+    "mode": "build",
+    "spacing": -2,
+    "accent": "#D8FF3A",
+    "accent_max": 3,
+    "emph_font": "Poppins ExtraBold",
+    "emph_size": 176,
+    "small_font": "Poppins SemiBold",
+    "small_size": 74,
+    "in_ms": 120
+  },
+  "cards": {
+    "font": "Poppins ExtraBold",
+    "size": 172,
+    "color": "#FFFFFF",
+    "bg": "#0B0B0B",
+    "max_seconds": 3.0
+  },
+  "look": {
+    "filter": "eq=contrast=1.08:brightness=-0.025:saturation=1.06,colorbalance=rs=0.025:gs=0.005:bs=-0.03"
   },
   "hook": {
     "seconds": 3.5,
@@ -55,16 +75,17 @@
     "color": "#111111",
     "box": "#FFFFFF",
     "y": 0.13,
-    "max_chars": 24
+    "max_chars": 24,
+    "show": false
   },
   "name_tag": {
     "show": true,
-    "from": 1.0,
-    "seconds": 3.0,
+    "from": 0.6,
+    "seconds": 2.5,
     "font": "Poppins SemiBold",
-    "size": 50,
+    "size": 44,
     "color": "#FFFFFF",
-    "y": 0.8
+    "y": 0.86
   },
   "end_card": {
     "seconds": 2.2,
@@ -76,7 +97,8 @@
     "font": "Poppins SemiBold",
     "size": 54,
     "color": "#FFFFFF",
-    "y": 0.66
+    "y": 0.66,
+    "show": false
   },
   "audio": {
     "lufs": -14,

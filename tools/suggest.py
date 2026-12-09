@@ -60,7 +60,12 @@ def check(data):
             continue
         clips.append({"from": round(a, 2), "to": round(b, 2), "title": str(c.get("title", ""))[:60],
                       "why": str(c.get("why", ""))[:200], "score": int(c.get("score", 5)),
-                      "on": bool(c.get("on", True))})
+                      "on": bool(c.get("on", True)),
+                      "enfase": [str(w)[:30] for w in (c.get("enfase") or [])][:3],
+                      "cartoes": [{"from": round(float(k["from"]), 2), "to": round(float(k["to"]), 2),
+                                   "text": str(k.get("text", ""))[:40]}
+                                  for k in (c.get("cartoes") or []) if a <= float(k.get("from", -1)) < b][:2],
+                      "legenda": str(c.get("legenda", ""))[:600]})
     data["cuts"] = merged
     data["clips"] = clips[:8]
     meta = data.get("meta") or {}
