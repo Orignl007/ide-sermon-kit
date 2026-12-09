@@ -1,5 +1,5 @@
 {
-  "_note": "Look of the vertical clips. Default is clean and neutral; the VidEditor session tunes it from Phill's reference videos. Times in seconds, sizes in px of the 1080x1920 frame, y as a share of the height (0 = top).",
+  "_note": "Look of the vertical clips. Default is clean and neutral; the Editor session tunes it from Phill's reference videos. Times in seconds, sizes in px of the 1080x1920 frame, y as a share of the height (0 = top).",
   "version": 1,
   "size": [
     1080,
