@@ -24,10 +24,12 @@ if (-not (Test-Cmd ffmpeg) -or -not (Test-Cmd ffprobe)) {
   }
 } else { Write-Host 'OK       ffmpeg' }
 # 3. faster-whisper (transcription)
-$fw = (& py -3.12 -c "import faster_whisper; print('ok')" 2>$null) -eq 'ok'
+# pinned: PyAV 19 dropped an argument faster-whisper 1.2.1 passes (transcription crashed on a fresh PC, 2026-12-09)
+$fwpin = @('faster-whisper==1.2.1', 'av>=11,<19')
+$fw = (& py -3.12 -c "import faster_whisper, av; print('ok' if int(av.__version__.split('.')[0]) < 19 else 'av')" 2>$null) -eq 'ok'
 if (-not $fw) {
-  if ($Check) { Write-Host 'MISSING  faster-whisper'; $ok = $false }
-  else { & py -3.12 -m pip install --upgrade pip; & py -3.12 -m pip install faster-whisper }
+  if ($Check) { Write-Host 'MISSING  faster-whisper (or a PyAV version it cannot use)'; $ok = $false }
+  else { & py -3.12 -m pip install --upgrade pip; & py -3.12 -m pip install @fwpin }
 } else { Write-Host 'OK       faster-whisper' }
 # 3a. the transcription model, downloaded now instead of silently during the first edit (GPU: large-v3-turbo 1.6 GB; CPU: small 0.5 GB)
 $gpu = [bool](Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | Where-Object { $_.Name -match 'NVIDIA' })

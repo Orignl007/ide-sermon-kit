@@ -47,7 +47,13 @@ def main():
 
     cuda_dlls()
     out, lines = [], []
-    for device, name, ct in (("cuda", a.model or "large-v3-turbo", "float16"), ("cpu", a.model or "small", "int8")):
+    try:  # no NVIDIA GPU: don't download the big GPU model just to fall back
+        import ctranslate2
+        has_gpu = ctranslate2.get_cuda_device_count() > 0
+    except Exception:
+        has_gpu = False
+    plans = (("cuda", a.model or "large-v3-turbo", "float16"),) if has_gpu else ()
+    for device, name, ct in plans + (("cpu", a.model or "small", "int8"),):
         try:
             model = WhisperModel(name, device=device, compute_type=ct)
             print(f"Transcribing on {'GPU' if device == 'cuda' else 'CPU'} ({name})...", flush=True)
