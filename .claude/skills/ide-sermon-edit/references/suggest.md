@@ -4,7 +4,9 @@ Input: `work/culto.sheet.txt` (made by `tools/signals.py`). Each line has the ti
 with the sermon's average, pace, pauses, `REAÇÃO` (the church responded: amém, palmas, risos) and whether
 the preacher's face is on screen, then the words. Read the WHOLE sheet before choosing anything.
 
-Output: `work/suggest.json`, exactly this shape (times in SOURCE seconds, as in the sheet):
+Output: `work/suggest.json`, exactly this shape (times in SOURCE seconds: the sheet shows H:MM:SS for reading; take exact seconds from `work\culto.json` segment `start`).
+The transcript runs 2 min before and after the Midas marks (`work\session.json` from/to) so you can see the host's
+hand-over (the preacher's name) and the closing prayer; `sermon.from/to` may move into that margin:
 
 ```json
 {
@@ -14,14 +16,15 @@ Output: `work/suggest.json`, exactly this shape (times in SOURCE seconds, as in 
   ],
   "clips": [
     {"from": 3010.2, "to": 3068.9, "title": "Deus não desistiu de você", "why": "Clímax: frase forte, igreja reagiu", "score": 9, "on": true,
-     "enfase": ["desistiu", "você"], "cartoes": [{"from": 3041.0, "to": 3043.0, "text": "ele não desistiu."}],
+     "enfase": ["desistiu", "você"], "cartoes": [{"from": 3041.0, "to": 3043.0, "text": "ele não *desistiu.*"}],
+     "radio": [{"from": 3030.2, "to": 3032.0}],
      "legenda": "você achou que ele tinha desistido?
 
 manda pra alguém que precisa ouvir isso.
 
 #adide #pregação #fé"}
   ],
-  "meta": {"tema": "", "pregador": "", "texto_base": "", "titulo": "", "descricao": "", "tags": []}
+  "meta": {"tema": "", "pregador": "", "texto_base": "", "titulo": "", "descricao": "", "tags": [], "thumb_text": ""}
 }
 ```
 
@@ -75,6 +78,11 @@ video (no title box: the spoken hook does that job).
 big, in the accent colour, the first time they are said. Never connectors ("que", "de") or "Deus/Jesus" every time.
 `cartoes` = 1 (at most 2) punch cards: the most quotable phrase of the clip, ≤5 words, lowercase, exactly as he says it.
 `from`/`to` = the source seconds while he says it (0.7–3 s). The screen goes dark with the phrase big; his voice keeps going.
+Put the *key words* of the card between asterisks: they show huge in the serif ("você não é *todo mundo.*").
+`radio` = optional, at most 1: a line where he voices someone else (a member's excuse "mas, pastor…", God's words "eu
+já tenho a resposta", a quote). `from`/`to` = source seconds of that line. It turns black and white with a radio voice.
+`flash` = optional, up to 3 source times `{"from": s}` for white flash transitions on the biggest turns. Leave it out and
+the kit picks the 2 biggest sentence turns itself.
 `legenda` = the post caption: line 1 the hook as a question or claim, a blank line, one call to action
 ("salva pra lembrar", "manda pra alguém que precisa ouvir isso", "comenta amém se…" only when honest), then 3–6
 lowercase hashtags. The CTA lives here, never in the video.
@@ -82,9 +90,13 @@ lowercase hashtags. The CTA lives here, never in the video.
 
 ## Meta
 
-`tema` (the message in 3–6 words), `pregador` (ask the editor if not said), `texto_base` (main verse, e.g. "João 3:16"),
-`titulo` from `kit.json` `title_template`, `descricao` = 2–3 sentences in the preacher's spirit + the verse + the
+`tema` (the message in 3–6 words), `pregador` (the name as said in the service or the host's hand-over; never guess:
+empty if unsure, he fills it in the review screen), `texto_base` (main verse, e.g. "João 3:16"),
+`titulo` from `kit.json` `title_template` (no preacher name: drop that part, e.g. "Discernir o corpo do Senhor | AD IDE Orlando";
+the review screen rebuilds it when he types the name), `descricao` = 2–3 sentences in the preacher's spirit + the verse + the
 footer from `kit.json`; `tags` from `kit.json` plus 3–5 about the theme.
+`thumb_text` = the thumbnail words: 2–5 words, the theme as a punch ("Discernir o *corpo* do Senhor"); the `*word*`
+between asterisks is drawn in yellow. `tools\thumb.py` uses it (falls back to `tema`).
 
-After writing the file, run `py tools\suggest.py check` (it validates and fixes overlaps) and tell the editor to
+After writing the file, run `py -3.12 tools\suggest.py check` (it validates and fixes overlaps) and tell the editor to
 review in the app.

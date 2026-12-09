@@ -2,3 +2,8 @@ work/*
 !work/LEIA.txt
 __pycache__/
 *.pyc
+
+# clip engine: installed by tools/setup.ps1 (npm ci), never shipped
+clips/node_modules/
+clips/out/
+dist/

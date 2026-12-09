@@ -17,11 +17,14 @@ KIT = Path(__file__).resolve().parent.parent
 APP = KIT / "app"
 WORK = KIT / "work"
 JOBS = WORK / "jobs"
-PORT = 8777
+PORT = int(os.environ.get("KIT_PORT", 8777))
 PY = sys.executable
 if Path(PY).name.lower() == "pythonw.exe" and Path(PY).with_name("python.exe").exists():
     PY = str(Path(PY).with_name("python.exe"))  # tools print progress; pythonw has no stdout
 sys.path.insert(0, str(KIT / "tools"))
+
+import clipv3
+V3 = clipv3.ready()  # engine v3 (Remotion) when Node + clips/node_modules are installed, else the ffmpeg clip.py
 
 JOB = {"name": None, "status": "idle", "started": 0, "ended": 0, "error": ""}
 LOCK = threading.Lock()
@@ -82,8 +85,16 @@ def run_job(name, steps):
                     JOB.update(status="error", ended=time.time(),
                                error=f"{label} falhou" + (" (Claude não instalado)" if rc == 3 else ""))
                     log.write(f"\n!! saiu com código {rc}\n")
+                    post = rj(WORK / "post.json", {}) or {}
+                    if name == "sermon" and post.get("state") == "renderizando":
+                        wj(WORK / "post.json", {**post, "state": "novo",
+                                                "error": "A pregação não renderizou de novo. Clique em Postar outra vez ou peça ajuda ao Claude."})
                     return
             JOB.update(status="done", ended=time.time(), step="")
+            if name == "sermon":
+                post = rj(WORK / "post.json", {}) or {}
+                if post.get("state") == "renderizando":
+                    wj(WORK / "post.json", {**post, "state": "pedido", "asked": time.time()})
 
     threading.Thread(target=work, daemon=True).start()
     return True
@@ -111,17 +122,25 @@ def scan(folder, date=None):
 
 
 def prepare(sess):
+    return run_job("prepare", prepare_steps(sess))
+
+
+def prepare_steps(sess):
     src, a, b, tr = sess["source"], float(sess["from"]), float(sess["to"]), str(sess.get("track", 0))
     pa, pb = max(0, a - 120), b + 120
-    return run_job("prepare", [
+    return [
         ("Cópia leve para o player", [PY, "tools/proxy.py", src, str(pa), str(pb), "--track", tr]),
-        ("Transcrição", [PY, "tools/transcribe.py", src, "work/culto", "--from", str(a), "--to", str(b),
+        ("Transcrição", [PY, "tools/transcribe.py", src, "work/culto", "--from", str(pa), "--to", str(pb),
                          "--track", tr]),
         ("Análise de som e imagem", [PY, "tools/signals.py", src, "work/culto", "--track", tr]),
-    ])
+    ]
 
 
 def render_sermon():
+    return run_job("sermon", sermon_steps())
+
+
+def sermon_steps():
     sess, sug = rj(WORK / "session.json", {}), rj(WORK / "suggest.json", {})
     sm = sug.get("sermon") or {"from": sess["from"], "to": sess["to"]}
     meta = sug.get("meta", {})
@@ -133,10 +152,15 @@ def render_sermon():
     wj(WORK / "plan.json", plan)
     sess["sermon_out"] = str(out)
     wj(WORK / "session.json", sess)
-    return run_job("sermon", [("Renderizando a pregação", [PY, "tools/render.py", "work/plan.json"])])
+    return [("Renderizando a pregação", [PY, "tools/render.py", "work/plan.json"])]
 
 
 def render_clips(only=None):
+    steps = clip_steps(only)
+    return run_job("clips", steps) if steps else False
+
+
+def clip_steps(only=None):
     sess, sug = rj(WORK / "session.json", {}), rj(WORK / "suggest.json", {})
     name = (sug.get("meta") or {}).get("pregador", "")
     folder = out_dir() / f"{sess.get('date', '')} Cortes"
@@ -146,16 +170,90 @@ def render_clips(only=None):
             continue
         out = folder / f"{i + 1:02d} {safe_name(c.get('title') or 'corte')}.mp4"
         outs[str(i)] = str(out)
+        extra = {k: c.get(k, []) for k in ("enfase", "cartoes", "radio", "pb", "flash")}
+        tool = ["tools/clipv3.py"] if V3 else ["tools/clip.py"]
         steps.append((f"Corte {i + 1}: {c.get('title', '')}",
-                      [PY, "tools/clip.py", sess["source"], str(c["from"]), str(c["to"]), str(out),
+                      [PY, *tool, sess["source"], str(c["from"]), str(c["to"]), str(out),
                        "--title", c.get("title", ""), "--name", name, "--track", str(sess.get("track", 0)),
-                       "--extra", json.dumps({"enfase": c.get("enfase", []), "cartoes": c.get("cartoes", [])},
-                                             ensure_ascii=False)]))
-    if not steps:
-        return False
-    sess.setdefault("clip_out", {}).update(outs)
-    wj(WORK / "session.json", sess)
-    return run_job("clips", steps)
+                       "--extra", json.dumps(extra, ensure_ascii=False)] + (["--slug", f"corte-{i + 1:02d}"] if V3 else [])))
+    if steps:
+        sess.setdefault("clip_out", {}).update(outs)
+        wj(WORK / "session.json", sess)
+    return steps
+
+
+# ---------------- Ajustar (engine v3 fine-tune) ----------------
+CLIPDIR = WORK / "clips"
+
+
+def clip_job(slug):
+    p = (CLIPDIR / slug).resolve()
+    if p.parent != CLIPDIR.resolve() or not (p / "edit.json").exists():
+        raise ValueError("corte não encontrado")
+    return p
+
+
+def clip_list():
+    out = []
+    for d in sorted(CLIPDIR.glob("*/edit.json")) if CLIPDIR.exists() else []:
+        e = rj(d, {})
+        out.append({"slug": d.parent.name, "title": e.get("title", ""), "duration": e.get("duration", 0)})
+    return out
+
+
+def clip_music():
+    import cliprender
+    cfg, seen, out = cliprender.v3(), set(), []
+    for d in cliprender.asset_dirs():
+        for pat in cfg.get("sounds", {}).get("music", ["music/*.mp3"]):
+            for f in sorted(d.glob(pat)):
+                if f.is_file() and f.name not in seen:
+                    seen.add(f.name)
+                    out.append({"name": f.stem.split("__")[0].replace("-", " "), "path": str(f)})
+    return out
+
+
+def clip_props(slug):
+    import cliprender
+    return cliprender.props(clip_job(slug), cliprender.v3())
+
+
+def clip_save(slug, e):
+    job = clip_job(slug)
+    e.pop("look", None)
+    wj(job / "edit.json", e)
+    return True
+
+
+def studio_clip(slug):
+    """Everything the Ajustar editor (VidEditor's Studio) needs for one clip: the props, each sound's length, the source's."""
+    import cliprender
+    job = clip_job(slug)
+    pr = clip_props(slug)
+    files = [x.get("file") for x in pr.get("sfx", [])] + [x.get("file") for x in pr.get("blocks") or []] +         [(pr.get("music") or {}).get("file"), "src.mp4"]
+    durs = cliprender.durations(job, [f for f in files if f])
+    return {"props": pr, "durs": durs, "src_dur": durs.get("src.mp4", 0)}
+
+
+def audio_items(slug):
+    """The sound library for the editor (tools/sfxlib.py): the editor's own sounds first, then the found ones."""
+    import sfxlib
+    out = []
+    for x in sfxlib.items():
+        kind = x["kind"]
+        out.append({"id": f"{kind}/{x['id']}", "kind": kind, "title": x["name"], "author": x["pack"], "duration_s": x["duration_s"],
+                    "mood": Path(x["path"]).parent.name.lower(), "energy": None, "tags": x["tags"], "use": x.get("use") or "", "license": None, "attribution": None,
+                    "file": f"lib/{x['id']}", "fav": x["fav"], "group": x["group"]})
+    return out
+
+
+def clip_render(slug):
+    job = clip_job(slug)
+    out = (job / "out.txt").read_text(encoding="utf-8").strip() if (job / "out.txt").exists() else \
+        str(out_dir() / "Cortes ajustados" / f"{safe_name(rj(job / 'edit.json', {}).get('title') or slug)}.mp4")
+    import learn
+    learn.record(job)  # approved: learn from what the editor changed (tools/learn.py)
+    return run_job("ajustar", [(f"Renderizando {Path(out).stem}", [PY, "tools/cliprender.py", str(job), out])])
 
 
 def state():
@@ -171,7 +269,62 @@ def state():
             "sermon_out": {"path": so, "exists": bool(so and Path(so).exists())},
             "proxy": dict(rj(WORK / "proxy.json", {}), mtime=int((WORK / "proxy.mp4").stat().st_mtime)
                           if (WORK / "proxy.mp4").exists() else 0),
-            "workdir": str(WORK), "kit": kit()}
+            "workdir": str(WORK), "kit": kit(),
+            "auto": rj(WORK / "auto.json", {}) or {}, "post": rj(WORK / "post.json", {}) or {},
+            "thumbs": rj(WORK / "thumbs/thumbs.json", {}) or {}, "dirty": sermon_dirty(),
+            "local": {"clips_to": (rj(WORK / "local.json", {}) or {}).get("clips_to", "")}}
+
+
+def on_cuts():
+    sug = rj(WORK / "suggest.json", {}) or {}
+    sm = sug.get("sermon") or {}
+    return sorted([round(c["from"], 1), round(c["to"], 1)] for c in sug.get("cuts", []) if c.get("on")),         [round(sm.get("from", 0), 1), round(sm.get("to", 0), 1)]
+
+
+def sermon_dirty():
+    """The cuts changed (a Restore) since the sermon was rendered: it must render again before posting."""
+    plan = rj(WORK / "plan.json", {}) or {}
+    so = (rj(WORK / "session.json", {}) or {}).get("sermon_out")
+    if not plan or not so or not Path(so).exists():
+        return False
+    cuts, sm = on_cuts()
+    return cuts != sorted([round(a, 1), round(b, 1)] for a, b in plan.get("cuts", [])) or         sm != [round(plan.get("start", 0), 1), round(plan.get("end", 0), 1)]
+
+
+def ask_post(b):
+    """The editor clicked "Postar no YouTube": save the choices; Claude (waiting on tools/auto.py wait-post) uploads."""
+    sug = rj(WORK / "suggest.json", {}) or {}
+    if b.get("meta"):
+        sug["meta"] = {**sug.get("meta", {}), **b["meta"]}
+        wj(WORK / "suggest.json", sug)
+    sess = rj(WORK / "session.json", {}) or {}
+    have = sess.get("clip_out") or {}
+    clips = [i for i in b.get("clips", []) if str(i) in have]
+    send = [i for i in b.get("send", []) if str(i) in have]  # clips mailed to the music/finishing editor
+    to = (b.get("clips_to") or "").strip()
+    if to:  # remembered on this PC only (work/ is never in git)
+        loc = rj(WORK / "local.json", {}) or {}
+        if loc.get("clips_to") != to:
+            wj(WORK / "local.json", {**loc, "clips_to": to})
+    post = {"state": "pedido", "asked": time.time(), "thumb": b.get("thumb"), "clips": clips,
+            "notes": (b.get("notes") or "").strip(), "sermon": sess.get("sermon_out"),
+            "clip_files": {str(i): have[str(i)] for i in clips + send}, "send": send,
+            "clips_to": to if send else "", "links": {}}
+    if sermon_dirty():
+        post["state"] = "renderizando"
+        wj(WORK / "post.json", post)
+        if not render_sermon():
+            post["state"] = "pedido"  # a job is running: Claude renders before uploading
+            post["rerender"] = True
+    wj(WORK / "post.json", post)
+    return post
+
+
+def spawn(args):
+    """The autopilot from the app (no Claude chat needed until the suggestions)."""
+    subprocess.Popen([PY, "tools/auto.py", *args], cwd=str(KIT), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "DETACHED_PROCESS", 0))
+    return True
 
 
 def pick_folder():
@@ -208,10 +361,10 @@ class H(BaseHTTPRequestHandler):
         n = int(self.headers.get("Content-Length") or 0)
         return json.loads(self.rfile.read(n) or b"{}") if n else {}
 
-    def media(self, path):
+    def media(self, path, allow_any=False):
         p = Path(path).resolve()
         allowed = [WORK.resolve(), out_dir().resolve()]
-        if not any(str(p).lower().startswith(str(x).lower()) for x in allowed) or not p.is_file():
+        if not (allow_any or any(str(p).lower().startswith(str(x).lower()) for x in allowed)) or not p.is_file():
             return self.send(404, {"error": "not found"})
         size = p.stat().st_size
         rng = self.headers.get("Range")
@@ -256,15 +409,44 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, rj(WORK / "marks.json", {}))
         if u.path == "/media":
             return self.media(q.get("p", [""])[0])
+        if u.path == "/clipfile":
+            return self.media(str(WORK / "clips" / q.get("c", [""])[0] / q.get("f", [""])[0]))
+        if u.path == "/libfile":
+            import sfxlib
+            lp = sfxlib.path_of(q.get("id", [""])[0])
+            return self.media(lp, allow_any=True) if lp else self.send(404, {"error": "not found"})
+        if u.path == "/api/studio/clip":
+            try:
+                return self.send(200, studio_clip(q.get("c", [""])[0]))
+            except Exception as ex:
+                return self.send(404, {"error": str(ex)})
+        if u.path == "/api/audio":
+            return self.send(200, {"items": audio_items(q.get("c", [""])[0])})
+        if u.path == "/api/clips":
+            return self.send(200, {"clips": clip_list(), "v3": V3})
+        if u.path == "/api/learn":
+            import learn
+            return self.send(200, {"summary": learn.summary()})
+        if u.path == "/api/clips/music":
+            return self.send(200, {"music": clip_music()})
+        if u.path == "/api/clip/props":
+            try:
+                return self.send(200, clip_props(q.get("c", [""])[0]))
+            except Exception as ex:
+                return self.send(404, {"error": str(ex)})
         f = APP / ("index.html" if u.path in ("/", "") else u.path.lstrip("/"))
         if f.resolve().parent == APP.resolve() and f.is_file():
             return self.send(200, f.read_bytes(), mimetypes.guess_type(f.name)[0] or "text/plain")
+        if u.path == "/thumb":
+            f = (WORK / "thumbs" / Path(q.get("f", [""])[0]).name)
+            return self.send(200, f.read_bytes(), "image/jpeg") if f.is_file() else self.send(404, {"error": "not found"})
         if u.path == "/logo.png":
             return self.send(200, (KIT / "assets/logo-ide.png").read_bytes(), "image/png")
         self.send(404, {"error": "not found"})
 
     def do_POST(self):
         u = urlparse(self.path)
+        q = parse_qs(u.query)
         b = self.body()
         if u.path == "/api/pick":
             return self.send(200, {"path": pick_folder()})
@@ -287,6 +469,33 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, {"ok": render_sermon()})
         if u.path == "/api/render/clips":
             return self.send(200, {"ok": render_clips(b.get("only"))})
+        if u.path == "/api/post":
+            return self.send(200, {"ok": True, "post": ask_post(b)})
+        if u.path == "/api/post/cancel":
+            p = rj(WORK / "post.json", {}) or {}
+            if p.get("state") in ("pedido", "renderizando"):
+                wj(WORK / "post.json", {**p, "state": "novo"})
+            return self.send(200, {"ok": True})
+        if u.path == "/api/auto/start":
+            return self.send(200, {"ok": spawn(["start"] + (["--folder", b["folder"]] if b.get("folder") else []))})
+        if u.path == "/api/auto/finish":
+            return self.send(200, {"ok": spawn(["finish"])})
+        if u.path == "/api/clip/save":
+            try:
+                return self.send(200, {"ok": clip_save(q.get("c", [""])[0], b)})
+            except Exception as ex:
+                return self.send(200, {"ok": False, "error": str(ex)})
+        if u.path == "/api/audio/fav":
+            import sfxlib
+            iid = str(b.get("id", ""))
+            return self.send(200, {"ok": True, "id": iid, "fav": sfxlib.fav(iid.split("/")[-1], bool(b.get("on")))})
+        if u.path == "/api/learn/set":
+            return self.send(200, {"ok": True, "pref": None})
+        if u.path == "/api/clip/render":
+            try:
+                return self.send(200, {"ok": clip_render(q.get("c", [""])[0])})
+            except Exception as ex:
+                return self.send(200, {"ok": False, "error": str(ex)})
         if u.path == "/api/open":
             p = Path(b.get("path", ""))
             target = p if p.is_dir() else p.parent

@@ -1,0 +1,23 @@
+{
+  "name": "ide-clips",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Vertical sermon clips: Remotion composition that renders a clip from work/clips/<slug>/edit.json",
+  "scripts": {
+    "studio": "esbuild studio/main.tsx --bundle --minify --format=iife --target=es2020 --jsx=automatic --define:process.env.NODE_ENV=\\\"production\\\" --outfile=../app/studio.js",
+    "render": "remotion render",
+    "editor": "esbuild editor/main.tsx --bundle --minify --format=iife --target=es2020 --jsx=automatic --define:process.env.NODE_ENV=\\\"production\\\" --outfile=../app/ajustar.js"
+  },
+  "dependencies": {
+    "@remotion/cli": "4.0.496",
+    "@remotion/player": "4.0.496",
+    "react": "19.1.0",
+    "react-dom": "19.1.0",
+    "remotion": "4.0.496"
+  },
+  "devDependencies": {
+    "@types/react": "19.1.8",
+    "typescript": "5.8.3",
+    "esbuild": "0.25.5"
+  }
+}

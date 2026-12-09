@@ -52,6 +52,15 @@ Use `find`/`read_page` to get refs, then click and type (the title and descripti
 - Audience: "No, it's not made for kids" (`tp-yt-paper-radio-button[name=VIDEO_MADE_FOR_KIDS_NOT_MFK]`).
 - Language (under Show more): Portuguese, if offered.
 
+## 4b. Thumbnail (the sermon only)
+The picked file is `work\thumbs\<post.json "thumb">` (1280x720 JPG, under 2 MB). Serve it like step 1 (hard link it
+into the same `work\up` folder) and drop it into the thumbnail file input with the step 3 trick
+(`type: 'image/jpeg'`); the input is the one under the "Thumbnail" heading:
+`document.querySelector('ytcp-thumbnails-compact-editor-uploader input[type=file]') || document.querySelector('input[type=file][accept*=image]')`.
+Check the preview shows it. Greyed out or "feature not available" = the channel isn't verified for custom thumbnails
+(only the channel owner can turn that on, once, at youtube.com/verify): skip it, YouTube picks a frame, and say so in
+the closing message.
+
 ## 5. Video elements → Subtitles (optional)
 If "Add subtitles" is there: Upload file → "With timing" → the `.srt` next to the render (serve it the same way and
 drop it into the file input that appears, as in step 3, with `type: 'text/plain'`). If this step fights you, skip
@@ -63,5 +72,9 @@ it; YouTube makes automatic subtitles anyway. Not worth more than a few minutes.
 "Uploading" (checks can keep running, that's fine), then `#done-button` (says Publish / Save). Read the video link
 from the dialog that follows (`https://youtu.be/...`) and close it.
 
+Tell the app at each stage: `py -3.12 tools\auto.py post --state postando --progress "<what is happening>"`, and
+each link as soon as you have it: `--link sermon=<url>`, clips `--link <clip number from post.json>=<url>`.
+
 ## 7. Check
 Open the link: plays, right title, intro at the start. Stop the local server (and remove the hard link).
+All done: `py -3.12 tools\auto.py post --state postado`.

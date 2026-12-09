@@ -1,0 +1,1293 @@
+/**
+ * Live EDL player (STUDIO-EDITOR.md §5). Plays rev/NNN/player.json in the browser; in Editar a new manifest is
+ * swapped in after every edit (setManifest) so changes show without a render.
+ *
+ * - Clock: the WebAudio clock while playing; every audio item (narration, clip audio, music) is an
+ *   AudioBufferSourceNode scheduled on it with the same gains, gain keys and fades the ffmpeg mix uses, then the
+ *   render's static master gain and a limiter.
+ * - Picture: two <video> elements (480p proxies, keyframe every 0.5 s) and two <img> for photos, so a transition
+ *   can show the outgoing and incoming shot together. Videos are muted and slaved to the audio clock.
+ * - Transitions copy the render's xfade types (fade, fadewhite, slideleft, zoomin) centred on the cut.
+ * - Captions: DOM text on a 1080x1920 stage, pre-wrapped by the engine like the burned-in ASS.
+ * - S3 look (m.look): graphics/cards as 540x960 VP9-alpha <video> overlays slaved to the clock like clip shots, the
+ *   cover still on frames 0-2, the end card after `body`, the watermark behind graphics and captions (same segments as the
+ *   render), CSS grayscale() on "bw" shots, house captions (engine-computed line centre + keyword box, the engine's
+ *   font file, the same linear fade/blur/rise ramps as the ASS \fad/\t/\move) and the sfx with their gains.
+ * - Hidden faces (m.censor, Refino R3b): one canvas per picture layer, so a box moves, fades and slides with its shot
+ *   through a transition like the render (which burns the boxes into each shot's part before the xfade). Pixel/blur:
+ *   the box (+ a margin) sampled from the source into a tiny canvas, scaled up with smoothing off, blurred, clipped
+ *   to the rounded box; solid: the rounded box filled. Same blocks, sigma, margin and radius as engine censor.py.
+ * - Colour grades (shots[].cgrade, Refino C): each picture element is drawn through the engine's baked 3D LUT on a
+ *   WebGL2 canvas right above it (playerGrade.ts); fades / dB offsets of every audio clip come in the manifest.
+ */
+import type { CaptionChunk, CensorKey, GainKey, LookGraphic, PlayerManifest, PlayerShot } from "../api";
+import { type CapEls, Layers, drawHouse, hidden, muted, styleHouse, syncClip } from "./playerLayers";
+import { Grader, Grades, type Lut } from "./playerGrade";
+import { composeTables, fxActive, mixAmount, vigImage } from "./playerFx";
+import { liveTable } from "./liveGrade";
+import { OverlayClips } from "./playerOverlays";
+import * as PM from "./playerMotion";
+import { DESIGN_H, DESIGN_W, W, H } from "./frame.ts"; // the reel's frame (live: 9:16 / 16:9 / 1:1)
+
+type Loader = (rel: string) => Promise<Blob>;
+type AudioItem = {
+  buf: AudioBuffer; t0: number; t1: number; srcIn: number; gainDb: number;
+  keys: GainKey[] | null; fadeIn: number; fadeOut: number; loop: boolean;
+};
+type Layer = { k: number; opacity: number; tx: number; zoom: number };
+type Overlay = { g: LookGraphic; el: HTMLVideoElement };
+
+/** fit_blur background canvas: a quarter of the frame (CSS-scaled to the stage; blur radius scaled to match). */
+const bgW = () => W / 4;
+const bgH = () => H / 4;
+
+/** A look overlay's place: full frame, or (set_graphic_box) the frame scaled by `scale` with its top-left at (ox, oy),
+ *  as the render overlays it. */
+export function placeOverlay(el: HTMLElement, g: { ox?: number; oy?: number; scale?: number }): void {
+  const s = g.scale ?? 1;
+  el.style.inset = ""; // first: the shorthand would wipe left/top
+  el.style.left = `${g.ox ?? 0}px`;
+  el.style.top = `${g.oy ?? 0}px`;
+  el.style.width = `${DESIGN_W * s}px`; // the piece is drawn on the 9:16 design frame (engine canvas.piece)
+  el.style.height = `${DESIGN_H * s}px`;
+  el.style.transform = ""; // a drag preview (previewItem) ends when the piece gets its new place
+}
+const CZ_Q = 0.5; // censor canvases: backing store at half the stage size
+
+function keyAt(keys: number[][], t: number, n: number): number[] {
+  if (t <= keys[0][0]) return keys[0].slice(1, n + 1);
+  const last = keys[keys.length - 1];
+  if (t >= last[0]) return last.slice(1, n + 1);
+  let i = 1;
+  while (keys[i][0] < t) i++;
+  const a = keys[i - 1];
+  const b = keys[i];
+  const r = (t - a[0]) / Math.max(b[0] - a[0], 1e-9);
+  return a.slice(1, n + 1).map((v, j) => v + (b[j + 1] - v) * r);
+}
+
+function dbAt(keys: GainKey[], t: number): number {
+  if (t <= keys[0][0]) return keys[0][1];
+  const last = keys[keys.length - 1];
+  if (t >= last[0]) return last[1];
+  for (let i = 1; i < keys.length; i++) {
+    const [ta, da] = keys[i - 1];
+    const [tb, db] = keys[i];
+    if (t <= tb) return tb > ta ? da + ((db - da) * (t - ta)) / (tb - ta) : db;
+  }
+  return last[1];
+}
+
+/** Same picture setup on a video element (the element can stay bound to the shot). */
+function samePicture(a: PlayerShot | undefined, b: PlayerShot | undefined): boolean {
+  return !!a && !!b && a.src === b.src && a.kind === b.kind &&
+    JSON.stringify([a.tf, a.framing, a.zoom, a.cx, a.cy]) === JSON.stringify([b.tf, b.framing, b.zoom, b.cx, b.cy]);
+}
+
+/** What lookMedia() builds from: when it's unchanged an edit skips it. (The text / element layers are not in it:
+ *  Layers.set() has its own key and builds a text at once, so a text just added is on the stage with the edit.) */
+function lookKeyOf(m: PlayerManifest): string {
+  // (params / pdef are what the inspector shows: a change of them alone draws nothing until the engine's new video arrives)
+  return JSON.stringify([m.look, m.captions.mode, m.captions.font, m.shots.map((s) => s.framing?.shadow_file ?? 0)], (k, v) => (k === "params" || k === "pdef" ? undefined : v));
+}
+
+export class EdlPlayer {
+  m: PlayerManifest;
+  onTime: ((t: number) => void) | null = null;
+  onPlaying: ((p: boolean) => void) | null = null;
+
+  private get: Loader | null = null;
+  private root: HTMLDivElement;
+  private stage: HTMLDivElement;
+  private vids: HTMLVideoElement[] = [];
+  /** One wrapper per video element (transition transform/opacity/grade apply to it) + its fit_blur background. */
+  private vwrap: HTMLDivElement[] = [];
+  private vbg: HTMLCanvasElement[] = [];
+  private vsh: HTMLImageElement[] = [];
+  /** Refino H: the picture inside each shot wrapper (bg + video / photo) that the shot animation moves. */
+  private vin: HTMLDivElement[] = [];
+  private pin: HTMLDivElement[] = [];
+  private vidShot: (number | null)[] = [null, null];
+  private vidSrc: (string | null)[] = [null, null];
+  private want: number[] = [0, 0];
+  private imgs: HTMLImageElement[] = [];
+  /** One wrapper per photo element (transition transform/opacity/grade) + its Refino "fit" blurred background. */
+  private pwrap: HTMLDivElement[] = [];
+  private pbg: HTMLImageElement[] = [];
+  /** Hidden-face canvases: one inside each video wrapper, one above each photo element. */
+  private vcz: HTMLCanvasElement[] = [];
+  private icz: HTMLCanvasElement[] = [];
+  /** Refino C: a WebGL2 grade canvas per picture element (playerGrade.ts) + the baked LUT tables. */
+  private vgr: Grader[] = [];
+  private pgr: Grader[] = [];
+  private grades = new Grades((r) => this.blob(r), () => this.settle(300));
+  /** The Efeitos track (playerFx.ts): composed tables by key, and the vignette layer (one black canvas, redrawn when the set of active vignettes changes). */
+  private fxMix = new Map<string, Lut>();
+  private fxComp = new Map<string, Lut>();
+  private vig: HTMLCanvasElement;
+  private vigKey = "";
+  private czTiny = document.createElement("canvas");
+  private czMid = document.createElement("canvas");
+  private flash: HTMLDivElement;
+  private cap: HTMLDivElement;
+  private capKey = "";
+  private capBox: HTMLDivElement;
+  private capEls: CapEls;
+  private capMore: CapEls[] = []; // extra caption elements, for captions that overlap in time
+  /** A canvas drag of the scene's picture in progress (Prévia): shot k moved / scaled / turned about (cx, cy). */
+  private vprev: { k: number; mx: number; my: number; f: number; rot: number; cx: number; cy: number } | null = null;
+  private refLayers: Layers;
+  /** The overlay track's clips (playerOverlays.ts): over the main video, under the logo, the look and the captions. */
+  readonly ovl: OverlayClips;
+  private gfxLayer: HTMLDivElement;
+  private overlays: Overlay[] = [];
+  private wm: HTMLImageElement;
+  private cover: HTMLImageElement;
+  private endBg: HTMLDivElement;
+  private fontKey = "";
+  private blobs = new Map<string, Promise<Blob>>();
+  private urls = new Map<string, string>();
+  private bufs = new Map<string, Promise<AudioBuffer | null>>();
+  /** Decoded audio by `${rel}@${ver}` (null = failed), so an edit can rebuild the mix without awaiting. */
+  private dec = new Map<string, AudioBuffer | null>();
+  private peakCache = new Map<string, Float32Array>();
+  private lookKey = "";
+  /** Skimming / live trim frame (timeline): the time shown instead of the playhead, and the manifest it's drawn from. */
+  private peekT: number | null = null;
+  private saved: PlayerManifest | null = null;
+  private ctx: AudioContext | null = null;
+  private master: GainNode | null = null;
+  private lim: DynamicsCompressorNode | null = null;
+  private items: AudioItem[] = [];
+  private nodes: AudioScheduledSourceNode[] = [];
+  private playing = false;
+  private t = 0;
+  private startT = 0;
+  private startCtx = 0;
+  private raf = 0;
+  private ro: ResizeObserver | null = null;
+  private dead = false;
+  /** Set once load() has decoded the audio; play is ignored before that (nothing to schedule yet). */
+  private ready = false;
+
+  constructor(m: PlayerManifest) {
+    this.m = m;
+    this.root = document.createElement("div");
+    this.root.style.cssText = "position:relative;overflow:hidden;background:#000";
+    this.stage = document.createElement("div");
+    this.stage.style.cssText = `position:absolute;left:0;top:0;width:${W}px;height:${H}px;transform-origin:0 0;overflow:hidden`;
+    const full = `position:absolute;inset:0;width:${W}px;height:${H}px;object-fit:cover;visibility:hidden`;
+    for (let i = 0; i < 2; i++) {
+      const v = document.createElement("video");
+      v.muted = true;
+      v.playsInline = true;
+      v.preload = "auto";
+      v.style.cssText = full;
+      v.addEventListener("loadedmetadata", () => {
+        v.currentTime = this.want[i];
+      });
+      this.vids.push(v);
+      const wrap = document.createElement("div");
+      wrap.style.cssText = `position:absolute;inset:0;width:${W}px;height:${H}px;visibility:hidden;overflow:hidden`;
+      const bg = document.createElement("canvas");
+      bg.width = bgW();
+      bg.height = bgH();
+      bg.style.cssText = `position:absolute;inset:0;width:${W}px;height:${H}px;display:none`;
+      v.style.visibility = "visible";
+      const shd = document.createElement("img"); // card_text drop shadow (engine PNG, canvas size)
+      shd.style.cssText = `position:absolute;inset:0;width:${W}px;height:${H}px;display:none`;
+      const cz = this.czCanvas("position:absolute;inset:0");
+      this.vcz.push(cz);
+      const inner = this.picBox(); // Refino H: animation moves the picture; the face canvas has it in its boxes
+      inner.append(bg, shd, v);
+      this.vin.push(inner);
+      wrap.append(inner, cz);
+      this.vgr.push(new Grader(v, () => this.redraw())); // after v is in its box: the grade canvas sits next to it
+      this.vwrap.push(wrap);
+      this.vbg.push(bg);
+      this.vsh.push(shd);
+      this.stage.appendChild(wrap);
+    }
+    for (let i = 0; i < 2; i++) {
+      const wrap = document.createElement("div");
+      wrap.style.cssText = `position:absolute;inset:0;width:${W}px;height:${H}px;visibility:hidden;overflow:hidden`;
+      const bg = document.createElement("img");
+      bg.style.cssText = "position:absolute;display:none";
+      const im = document.createElement("img");
+      im.style.cssText = `position:absolute;inset:0;width:${W}px;height:${H}px;object-fit:cover`;
+      const inner = this.picBox();
+      inner.append(bg, im);
+      this.pin.push(inner);
+      wrap.append(inner);
+      this.pgr.push(new Grader(im, () => this.redraw()));
+      this.imgs.push(im);
+      this.pwrap.push(wrap);
+      this.pbg.push(bg);
+      const cz = this.czCanvas("position:absolute;inset:0"); // hidden faces, canvas px: moves with the wrapper
+      wrap.append(cz);
+      this.icz.push(cz);
+      this.stage.appendChild(wrap);
+    }
+    this.flash = document.createElement("div");
+    this.flash.style.cssText = "position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none";
+    this.stage.appendChild(this.flash);
+    this.ovl = new OverlayClips((r) => this.url(r), () => this.settle(250), (t) => this.fxGrade(undefined, t));
+    this.stage.appendChild(this.ovl.layer); // before the end card's black (same z): the end card covers it after the body
+    this.vig = document.createElement("canvas"); // vignettes (playerFx.ts): over every picture, under the end card and the look
+    this.vig.width = 270; this.vig.height = 480;
+    this.vig.style.cssText = `position:absolute;inset:0;width:${W}px;height:${H}px;z-index:3;pointer-events:none;visibility:hidden`;
+    this.stage.appendChild(this.vig);
+    this.endBg = document.createElement("div");
+    this.endBg.style.cssText = "position:absolute;inset:0;background:#000;visibility:hidden;z-index:3";
+    this.stage.appendChild(this.endBg);
+    this.gfxLayer = document.createElement("div");
+    // no z-index here (each overlay carries z-index 5): a screen-blended graphic must blend with the shots below
+    this.gfxLayer.style.cssText = "position:absolute;inset:0;pointer-events:none";
+    this.stage.appendChild(this.gfxLayer);
+    this.wm = document.createElement("img");
+    this.wm.style.cssText = "position:absolute;visibility:hidden;z-index:4;pointer-events:none"; // behind graphics + captions (render: drawn first)
+    this.stage.appendChild(this.wm);
+    this.capBox = document.createElement("div");
+    this.capBox.style.cssText = "position:absolute;visibility:hidden;z-index:6;pointer-events:none";
+    this.stage.appendChild(this.capBox);
+    this.cap = document.createElement("div");
+    this.stage.appendChild(this.cap);
+    this.cover = document.createElement("img");
+    this.cover.style.cssText = `position:absolute;inset:0;width:${W}px;height:${H}px;visibility:hidden;z-index:8`;
+    this.stage.appendChild(this.cover);
+    this.capEls = { cap: this.cap, box: this.capBox, key: "" };
+    this.refLayers = new Layers(this.stage, (r) => this.url(r), (r) => this.blob(r), () => this.settle(250)); // Refino B text/element layers
+    this.styleCaptions();
+    this.root.appendChild(this.stage);
+  }
+
+  /** The grade a picture gets at time t: its own (`base`, a scene's grade) then the active Efeitos filters, composed into
+   *  one table (playerFx.ts). key = what the picture's canvas caches by; no grade at all = null (the picture itself shows). */
+  private fxGrade(base: PlayerShot["cgrade"] | undefined, t: number, bw = false): { key: string | null; lut?: Lut; bw?: boolean } {
+    const own = base ? this.grades.get(base) : undefined;
+    if (base && !own) return { key: base.key, lut: undefined }; // the scene's own table is still on the way (its load redraws): never compose without it
+    const fxs = fxActive(this.m, t).filter((x) => x.type === "grade" && x.cgrade);
+    const luts: Lut[] = [];
+    const keys: string[] = [];
+    for (const f of fxs) {
+      const g = f.cgrade!;
+      const raw = this.grades.get(g);
+      if (!raw) continue; // its table is still on the way: the others act, the block joins when it lands (onLoad redraws)
+      let l = raw;
+      if (g.live && f.amount < 0.9999) {
+        l = this.fxMix.get(g.key) ?? mixAmount(raw, f.amount);
+        if (this.fxMix.size > 64) this.fxMix.clear();
+        this.fxMix.set(g.key, l);
+      }
+      luts.push(l);
+      keys.push(g.key);
+    }
+    if (!luts.length) return base ? { key: base.key, lut: own } : { key: null };
+    // a scene with the look's black and white: the render turns it grey BEFORE the filters (grade, then hue=s=0, then the
+    // Efeitos blocks), so the grey step is part of the table here and the wrapper's CSS grayscale (which acts last) is dropped
+    if (bw) luts.unshift(this.fxBw());
+    const key = `${base ? base.key : "-"}${bw ? "~bw" : ""}>${keys.join(">")}`;
+    let c = this.fxComp.get(key);
+    if (!c) {
+      c = composeTables(own, luts);
+      if (this.fxComp.size > 48) this.fxComp.clear();
+      this.fxComp.set(key, c);
+    }
+    return { key: `fx:${key}`, lut: c, bw };
+  }
+
+  private bwLut: Lut | null = null;
+  /** The look's black and white as a table: BT.709 luma of the grade's output (render: hue=s=0). */
+  private fxBw(): Lut {
+    return (this.bwLut ??= liveTable({ saturation: -100 }) as Lut);
+  }
+
+  /** The vignette layer at time t: drawn only when the set of active vignettes changes. */
+  private drawVig(t: number): void {
+    const am = fxActive(this.m, t).filter((x) => x.type === "vignette" && x.amount > 0).map((x) => x.amount);
+    const key = am.join(",");
+    if (!am.length) { this.vig.style.visibility = "hidden"; return; }
+    if (key !== this.vigKey) {
+      this.vigKey = key;
+      this.vig.getContext("2d")?.putImageData(vigImage(this.vig.width, this.vig.height, am), 0, 0);
+    }
+    this.vig.style.visibility = "visible";
+  }
+
+  /** A graded picture got a new frame while paused (seek landed, photo loaded): draw again. */
+  private redraw() {
+    if (!this.playing && !this.dead) this.draw(this.peekT ?? this.t);
+  }
+
+  /** Paused: keep drawing for `ms` (every frame), so overlay videos and graded pictures that land a little after a
+   *  seek / load / edit show without anyone pressing play (AQTS QA 2026-11-12: card and filter missing after a seek). */
+  private settleUntil = 0;
+  private settleRaf = 0;
+  /** What the sound scheduler was last built from (finishSwap): an edit that changes no sound leaves playback alone. */
+  private itemsSig = "";
+  settle(ms = 900): void {
+    this.settleUntil = Math.max(this.settleUntil, performance.now() + ms);
+    if (this.settleRaf) return;
+    const step = () => {
+      this.settleRaf = 0;
+      if (this.dead || this.playing || !this.ready) return; // before load() the sources aren't fetched yet
+      this.draw(this.peekT ?? this.t);
+      if (performance.now() < this.settleUntil) this.settleRaf = requestAnimationFrame(step);
+    };
+    this.settleRaf = requestAnimationFrame(step);
+  }
+
+  private picBox(): HTMLDivElement {
+    const d = document.createElement("div");
+    d.style.cssText = `position:absolute;inset:0;width:${W}px;height:${H}px`;
+    return d;
+  }
+
+  private czCanvas(css: string): HTMLCanvasElement {
+    const c = document.createElement("canvas");
+    c.width = W * CZ_Q;
+    c.height = H * CZ_Q;
+    c.style.cssText = `${css};width:${W}px;height:${H}px;pointer-events:none`;
+    return c;
+  }
+
+  /** Shot k's hidden faces at time t on canvas cv, sampled from its source element (render: censor.burn_yuv). */
+  private drawCensor(cv: HTMLCanvasElement, k: number, t: number,
+    el: HTMLVideoElement | HTMLImageElement | HTMLCanvasElement | null) {
+    const g = cv.getContext("2d");
+    if (!g) return;
+    g.clearRect(0, 0, cv.width, cv.height);
+    const cz = this.m.censor;
+    const sh = cz?.shots.find((x) => x.k === k);
+    if (!cz || !sh) return;
+    const nw = el instanceof HTMLVideoElement ? el.videoWidth : el instanceof HTMLCanvasElement ? el.width : el?.naturalWidth ?? 0;
+    const nh = el instanceof HTMLVideoElement ? el.videoHeight : el instanceof HTMLCanvasElement ? el.height : el?.naturalHeight ?? 0;
+    const ready = !!el && nw > 0 && (!(el instanceof HTMLVideoElement) || el.readyState >= 2);
+    const [a, c, e, f] = keyAt(sh.map, t, 4);
+    const q = CZ_Q;
+    const solid = cz.style === "solid" || !ready; // nothing to sample yet: never show the face meanwhile
+    for (const b of sh.boxes) {
+      const ks = b.keys as CensorKey[];
+      if (t < ks[0][0] - 0.051 || t > ks[ks.length - 1][0] + 0.051) continue;
+      const [x0, y0, x1, y1] = keyAt(ks, t, 4);
+      const bw = x1 - x0;
+      const bh = y1 - y0;
+      if (bw < 2 || bh < 2) continue;
+      g.save();
+      g.beginPath();
+      g.roundRect(x0 * q, y0 * q, bw * q, bh * q, cz.radius * Math.min(bw, bh) * q);
+      if (solid) {
+        g.fillStyle = cz.color;
+        g.fill();
+        g.restore();
+        continue;
+      }
+      g.clip();
+      const bs = Math.max(bw / (cz.blocks[cz.style] ?? 10), bh / ((cz.blocks[cz.style] ?? 10) * (cz.tall ?? Infinity)), cz.min_block); // engine censor._block
+      const m = cz.margin * bs;
+      const E = [Math.max(0, x0 - m), Math.max(0, y0 - m), Math.min(W, x1 + m), Math.min(H, y1 + m)];
+      const nx = Math.max(1, Math.round((E[2] - E[0]) / bs));
+      const ny = Math.max(1, Math.round((E[3] - E[1]) / bs));
+      this.czTiny.width = nx;
+      this.czTiny.height = ny;
+      const tg = this.czTiny.getContext("2d")!;
+      tg.imageSmoothingEnabled = true;
+      tg.imageSmoothingQuality = "high";
+      tg.drawImage(el!, ((E[0] - c) / a) * nw, ((E[1] - f) / e) * nh, ((E[2] - E[0]) / a) * nw, ((E[3] - E[1]) / e) * nh,
+        0, 0, nx, ny);
+      const mw = Math.max(1, Math.round((E[2] - E[0]) * q));
+      const mh = Math.max(1, Math.round((E[3] - E[1]) * q));
+      this.czMid.width = mw;
+      this.czMid.height = mh;
+      const mg = this.czMid.getContext("2d")!;
+      mg.imageSmoothingEnabled = false;
+      mg.drawImage(this.czTiny, 0, 0, mw, mh);
+      const sig = (cz.blur[cz.style] ?? 0) * bs * q;
+      g.filter = sig > 0.15 ? `blur(${sig.toFixed(2)}px)` : "none";
+      g.drawImage(this.czMid, E[0] * q, E[1] * q, mw, mh);
+      g.restore();
+    }
+  }
+
+  /** End of the last shot: the end card (if any) runs from here to the reel's duration. */
+  get body(): number {
+    return this.m.body ?? this.m.duration;
+  }
+
+  get duration(): number {
+    return this.m.duration;
+  }
+
+  private styleCaptions() {
+    const c = this.m.captions;
+    if (c.mode === "house") {
+      styleHouse(this.capEls, c, 7, 6); // shared with the text layers (playerLayers.ts)
+      this.capMore.forEach((els) => styleHouse(els, c, 7, 6));
+      this.capKey = "";
+      return;
+    }
+    this.capBox.style.visibility = "hidden";
+    this.cap.style.cssText =
+      `position:absolute;left:${c.x}px;top:${c.y}px;white-space:pre;text-align:center;z-index:3;` +
+      `font-family:'${c.family}','Montserrat',sans-serif;font-weight:${c.weight};font-size:${c.em}px;` +
+      `line-height:${c.line_height};letter-spacing:${c.spacing}px;color:${c.fill};` +
+      `-webkit-text-stroke:${c.stroke.width_px * 2}px ${c.stroke.color};paint-order:stroke fill;` +
+      `text-shadow:${c.shadow}px ${c.shadow}px 0 rgba(0,0,0,.5);pointer-events:none`;
+    this.capKey = "";
+  }
+
+  private blob(rel: string, ver: number | string = 0): Promise<Blob> {
+    const key = `${rel}@${ver}`;
+    let p = this.blobs.get(key);
+    if (!p) {
+      p = this.get!(rel);
+      this.blobs.set(key, p);
+      p.catch(() => this.blobs.delete(key));
+    }
+    return p;
+  }
+
+  private audio(rel: string, ver: number | string = 0): Promise<AudioBuffer | null> {
+    const key = `${rel}@${ver}`;
+    let p = this.bufs.get(key);
+    if (!p) {
+      p = this.blob(rel, ver)
+        .then((b) => b.arrayBuffer())
+        .then((a) => this.ctx!.decodeAudioData(a))
+        .catch(() => null)
+        .then((b) => { this.dec.set(key, b); return b; });
+      this.bufs.set(key, p);
+    }
+    return p;
+  }
+
+  private async media(src: string): Promise<void> {
+    if (this.urls.has(src)) return;
+    const s = this.m.sources[src];
+    const b = await this.blob(s.proxy);
+    if (this.urls.has(src)) return;
+    this.urls.set(src, URL.createObjectURL(b));
+    if (s.kind === "photo") {
+      const im = new Image();
+      im.src = this.urls.get(src)!;
+      // decode() can stall while the tab is hidden: never let it block loading
+      await Promise.race([im.decode().catch(() => undefined), new Promise((r) => setTimeout(r, 2000))]);
+    }
+  }
+
+  /** First load: the media the reel uses (or every source with all=true, for Editar) + all its audio. */
+  async load(get: Loader, onProgress?: (done: number, total: number) => void, all = false): Promise<void> {
+    this.get = get;
+    const ctx = new AudioContext({ sampleRate: 48000 });
+    this.ctx = ctx;
+    const master = ctx.createGain();
+    const lim = ctx.createDynamicsCompressor();
+    lim.knee.value = 0;
+    lim.ratio.value = 20;
+    lim.attack.value = 0.001;
+    lim.release.value = 0.05;
+    master.connect(lim).connect(ctx.destination);
+    this.master = master;
+    this.lim = lim;
+    const m = this.m;
+    const srcs = all ? Object.keys(m.sources) : [...new Set(m.shots.map((s) => s.src))];
+    const jobs: Promise<unknown>[] = [
+      ...srcs.map((s) => this.media(s)),
+      ...m.vo.map((v) => this.audio(v.file, v.ver ?? 0)),
+      ...m.music.filter((x) => x.file).map((x) => this.audio(x.file)),
+      ...(m.look?.sfx ?? []).map((x) => this.audio(x.file)),
+      this.lookMedia(m),
+      this.grades.preload(m),
+    ];
+    let done = 0;
+    onProgress?.(0, jobs.length);
+    await Promise.all(jobs.map((j) => j.then(() => onProgress?.(++done, jobs.length))));
+    if (this.dead) return;
+    await this.rebuild();
+    this.ready = true;
+    this.draw(this.t);
+    this.settle(1500);
+  }
+
+  private async url(rel: string): Promise<string> {
+    let u = this.urls.get(`f:${rel}`);
+    if (!u) {
+      u = URL.createObjectURL(await this.blob(rel));
+      this.urls.set(`f:${rel}`, u);
+    }
+    return u;
+  }
+
+  /** The look's files (graphics, cover, end card, watermark, caption font) -> object URLs + overlay elements. */
+  private async lookMedia(m: PlayerManifest): Promise<void> {
+    // card_text shadows (engine PNGs) for the shots that use them
+    await Promise.all(m.shots.filter((x) => x.framing?.shadow_file).map((x) => this.url(x.framing!.shadow_file!).catch(() => "")));
+    const c = m.captions;
+    if (c.mode === "house" && c.font && this.fontKey !== c.font) {
+      try {
+        const buf = await (await this.blob(c.font)).arrayBuffer();
+        const face = new FontFace("reel-caption", buf);
+        await face.load();
+        document.fonts.add(face);
+        this.fontKey = c.font;
+      } catch {
+        /* the Montserrat fallback still shows the captions */
+      }
+    }
+    const lk = m.look;
+    const gfx: LookGraphic[] = [...(lk?.graphics ?? [])];
+    if (lk?.end_card) gfx.push({ id: "end", asset: lk.end_card.asset ?? "end", kind: "graphic", ...lk.end_card });
+    const urls = await Promise.all(gfx.map((g) => this.url(g.file).catch(() => "")));
+    if (this.dead || this.m !== m) return;
+    const keep: Overlay[] = [];
+    gfx.forEach((g, i) => {
+      let o = this.overlays.find((x) => x.g.file === g.file && !keep.includes(x));
+      if (!o) {
+        const el = document.createElement("video");
+        el.muted = true;
+        el.playsInline = true;
+        el.preload = "auto";
+        el.style.cssText = `position:absolute;inset:0;width:${W}px;height:${H}px;visibility:hidden;z-index:5`;
+        if (urls[i]) el.src = urls[i];
+        el.addEventListener("seeked", () => this.settle(250));
+        el.addEventListener("loadeddata", () => this.settle(250));
+        this.gfxLayer.appendChild(el);
+        o = { g, el };
+      }
+      o.g = g;
+      placeOverlay(o.el, g);
+      PM.blendCss(o.el, g.blend); // Refino H set_blend
+      keep.push(o);
+    });
+    this.overlays
+      .filter((o) => !keep.includes(o))
+      .forEach((o) => {
+        o.el.pause();
+        o.el.remove();
+      });
+    this.overlays = keep;
+    this.cover.removeAttribute("src");
+    if (lk?.cover) this.cover.src = await this.url(lk.cover.file).catch(() => "");
+    const wm = lk?.watermark;
+    if (wm) {
+      this.wm.src = await this.url(wm.file).catch(() => "");
+      this.wm.style.width = `${wm.w}px`;
+      this.wm.style.height = `${wm.h}px`;
+      this.wm.style.left = `${wm.x - wm.w / 2}px`;
+      this.wm.style.opacity = String(wm.opacity);
+      this.wm.style.transform = "";
+    }
+    await this.refLayers.set(m);
+    if (this.m === m) this.lookKey = lookKeyOf(m);
+  }
+
+  /** On-canvas move / scale (Prévia handles): until the edit lands, the piece's element is moved by (mx, my) and scaled
+   *  by f about (cx, cy) in canvas px; null ends the preview. kind: look graphic, watermark or element layer. */
+  previewItem(kind: "gfx" | "wm" | "el" | "text" | "cap" | "vid" | "ov", id: string, p: { mx: number; my: number; f: number; cx: number; cy: number; rot?: number } | null): void {
+    if (kind === "text" || kind === "cap") { // drawn on every frame by drawHouse (it rewrites the element's transform)
+      const els = kind === "cap" ? this.capEls : this.refLayers.textOf(id);
+      if (!els) return;
+      els.off = p ? { dx: p.mx, dy: p.my, f: p.f } : undefined;
+      this.redraw();
+      return;
+    }
+    if (kind === "ov") { // an overlay clip's picture (playerOverlays.ts)
+      this.ovl.preview(id, p ? { mx: p.mx, my: p.my, f: p.f, rot: p.rot ?? 0, cx: p.cx, cy: p.cy } : null);
+      this.redraw();
+      return;
+    }
+    if (kind === "vid") { // id = "vid:<k>"
+      this.vprev = p ? { k: Number(id.slice(4)), mx: p.mx, my: p.my, f: p.f, rot: p.rot ?? 0, cx: p.cx, cy: p.cy } : null;
+      this.redraw();
+      return;
+    }
+    const el: HTMLElement | undefined = kind === "wm" ? this.wm : kind === "gfx" ? this.overlays.find((o) => o.g.id === id)?.el : this.refLayers.elementOf(id);
+    if (!el) return;
+    if (!p) { el.style.transform = ""; return; }
+    const l = parseFloat(el.style.left) || 0;
+    const t = parseFloat(el.style.top) || 0;
+    el.style.transformOrigin = `${p.cx - l}px ${p.cy - t}px`;
+    el.style.transform = `translate(${p.mx}px,${p.my}px) scale(${p.f})`;
+    if (kind === "wm") el.style.visibility = "visible";
+  }
+
+  /** A shot's wrapper: the transition's move / zoom, plus the canvas drag preview of shot k when one is in progress. */
+  private placeWrap(wr: HTMLElement, k: number, base: string): void {
+    const v = this.vprev;
+    if (!v || v.k !== k) {
+      wr.style.transformOrigin = "";
+      wr.style.transform = base;
+      return;
+    }
+    wr.style.transformOrigin = "0 0";
+    wr.style.transform = `translate(${v.mx}px,${v.my}px) translate(${v.cx}px,${v.cy}px) rotate(${v.rot}deg) scale(${v.f}) translate(${-v.cx}px,${-v.cy}px) ${base}`;
+  }
+
+  /** Where a text layer ("text", its id) or the caption ("cap") is drawn now, in canvas px: its box, its anchor (the
+   *  engine's x / y) and the font it uses (for the inline editor). null when it is not on screen. */
+  boxOf(kind: "text" | "cap", id: string): {
+    b: [number, number, number, number]; o: [number, number];
+    css: { fontFamily: string; fontSize: number; fontWeight: string; lineHeight: number; letterSpacing: string; color: string; textAlign: string };
+  } | null {
+    const el = (kind === "cap" ? this.capEls : this.refLayers.textOf(id))?.cap;
+    if (!el || el.style.visibility !== "visible" || !el.textContent) return null;
+    const sr = this.stage.getBoundingClientRect();
+    const s = sr.width / W;
+    if (!s) return null;
+    const r = el.getBoundingClientRect();
+    const cs = getComputedStyle(el);
+    const fs = parseFloat(cs.fontSize) || 0;
+    return {
+      b: [(r.left - sr.left) / s, (r.top - sr.top) / s, (r.right - sr.left) / s, (r.bottom - sr.top) / s],
+      o: [parseFloat(el.style.left) || 0, parseFloat(el.style.top) || 0],
+      css: { fontFamily: cs.fontFamily, fontSize: fs, fontWeight: cs.fontWeight, lineHeight: parseFloat(cs.lineHeight) || fs * 1.2,
+        letterSpacing: cs.letterSpacing, color: cs.color, textAlign: cs.textAlign },
+    };
+  }
+
+  /** Swap in an edited manifest (Editar / Avançado). Nothing is torn down: the video elements stay (a shot that shows
+   *  the same picture keeps its element), the look/layers are rebuilt only when they changed, and when every source and
+   *  sound is already loaded the mix is rebuilt and the frame redrawn synchronously (timeline core: ≤ 50 ms). */
+  async setManifest(m: PlayerManifest): Promise<void> {
+    const old = this.saved ?? this.m;
+    this.saved = null;
+    this.peekT = null;
+    this.vprev = null; // a canvas drag preview ends when the edited manifest arrives
+    this.capEls.off = undefined;
+    this.refLayers.clearOff();
+    this.m = m;
+    this.vidShot = this.vidShot.map((k) => (k != null && samePicture(old.shots[k], m.shots[k]) ? k : null));
+    const srcs = [...new Set(m.shots.map((s) => s.src))];
+    const fast = this.ready && srcs.every((s) => this.urls.has(s)) && lookKeyOf(m) === this.lookKey &&
+      m.shots.every((s) => !s.cgrade || this.grades.get(s.cgrade)) && this.rebuildSync();
+    if (!fast) {
+      if (this.get) void this.refLayers.set(m); // a text added or moved shows without waiting for the media
+      await Promise.all([...srcs.map((s) => this.media(s)), this.grades.preload(m)]);
+      if (lookKeyOf(m) !== this.lookKey) await this.lookMedia(m);
+      if (this.dead || this.m !== m) return;
+      await this.rebuild();
+      if (this.dead || this.m !== m) return;
+    } else if (this.get) void this.refLayers.set(m);
+    this.finishSwap(old);
+  }
+
+  private finishSwap(old: PlayerManifest) {
+    const m = this.m;
+    if (JSON.stringify(old.captions) !== JSON.stringify(m.captions)) this.styleCaptions();
+    this.t = Math.min(this.t, m.duration);
+    // the sound is rescheduled only when what plays changed (a colour drag while playing must not stutter the audio)
+    const sig = this.items.map((x) => `${x.t0}|${x.t1}|${x.srcIn}|${x.gainDb}|${x.fadeIn}|${x.fadeOut}|${x.keys?.map((k) => `${k[0]}:${k[1]}`).join(",") ?? ""}|${x.loop}|${x.buf.length}`).join(";");
+    const changed = sig !== this.itemsSig;
+    this.itemsSig = sig;
+    if (this.playing && this.ctx && changed) {
+      this.stopAudio();
+      this.startT = this.t;
+      this.startCtx = this.ctx.currentTime + 0.04;
+      this.schedule(this.startT, this.startCtx);
+    }
+    this.draw(this.t);
+    this.settle();
+    this.onTime?.(this.t);
+  }
+
+  /** Timeline skimming / live trim: draw time t (optionally from a not-yet-confirmed manifest) without moving the
+   *  playhead; null = back to the playhead. Ignored while playing. */
+  peek(t: number | null, m?: PlayerManifest): void {
+    if (this.dead) return;
+    if (t == null) {
+      if (this.peekT == null && !this.saved) return;
+      this.peekT = null;
+      if (this.saved) { this.m = this.saved; this.saved = null; this.vidShot = [null, null]; }
+      if (!this.playing) this.draw(this.t);
+      return;
+    }
+    if (this.playing) return;
+    if (m && m !== this.m) {
+      if (!this.saved) this.saved = this.m;
+      this.m = m;
+      this.vidShot = [null, null];
+    } else if (!m && this.saved) { this.m = this.saved; this.saved = null; this.vidShot = [null, null]; }
+    this.peekT = Math.max(0, Math.min(this.m.duration, t));
+    this.draw(this.peekT);
+  }
+
+  /** A source about to be dropped in (library dragstart): fetch its proxy now so it's ready on drop. */
+  preload(src: string): void {
+    if (this.m.sources[src] || this.saved?.sources[src]) void this.media(src).catch(() => undefined);
+  }
+
+  /** Object URL of a loaded source proxy (timeline filmstrips), or null. */
+  mediaUrl(src: string): string | null {
+    return this.urls.get(src) ?? null;
+  }
+
+  /** Peak level per 10 ms of a decoded sound (0..1), for timeline waveforms; null until it's decoded. */
+  peaks(rel: string, ver: number | string = 0): Float32Array | null {
+    const key = `${rel}@${ver}`;
+    const hit = this.peakCache.get(key);
+    if (hit) return hit;
+    const b = this.dec.get(key);
+    if (!b) return null;
+    const ch = b.getChannelData(0);
+    const step = Math.max(1, Math.round(b.sampleRate / 100));
+    const out = new Float32Array(Math.ceil(ch.length / step));
+    for (let i = 0, j = 0; i < ch.length; i += step, j++) {
+      let mx = 0;
+      for (let k = i; k < Math.min(ch.length, i + step); k += 4) { const v = Math.abs(ch[k]); if (v > mx) mx = v; }
+      out[j] = mx;
+    }
+    this.peakCache.set(key, out);
+    return out;
+  }
+
+  /** Fetch proxies ahead (e.g. every catalog source when Editar opens), without blocking. */
+  prefetch(srcs: string[]): void {
+    srcs.forEach((s) => void this.media(s).catch(() => undefined));
+  }
+
+  /** Every sound the mix of m needs: [rel, ver]. */
+  private needs(m: PlayerManifest): [string, number | string][] {
+    const out: [string, number | string][] = [];
+    // muted tracks are decoded too (not played): the timeline still draws their waveforms, and un-muting is instant
+    m.vo.forEach((v) => out.push([v.file, v.ver ?? 0]));
+    {
+      for (const b of m.bites ?? []) { const s = m.sources[b.src]; if (s?.has_audio) out.push([s.proxy, 0]); }
+      for (const s of m.shots) {
+        const src = m.sources[s.src];
+        if (s.kind === "clip" && s.audio !== "mute" && src?.has_audio) out.push([s.afile ?? src.proxy, 0]);
+      }
+    }
+    for (const o of m.overlays ?? []) if (o.kind === "clip" && o.audio !== "mute" && m.sources[o.src]?.has_audio) out.push([m.sources[o.src].proxy, 0]);
+    if (!hidden(m, "elements")) (m.look?.sfx ?? []).forEach((x) => out.push([x.file, 0]));
+    m.music.forEach((x) => { if (x.file) out.push([x.file, 0]); }); // no file yet = a sound just added, the engine is still answering
+    return out;
+  }
+
+  private async rebuild(): Promise<void> {
+    const m = this.m;
+    await Promise.all(this.needs(m).map(([r, v]) => this.audio(r, v)));
+    if (this.m !== m) return;
+    this.items = this.itemsFor(m);
+    this.master!.gain.value = Math.pow(10, m.master_db / 20);
+    this.lim!.threshold.value = m.limit_db;
+  }
+
+  /** The mix from already-decoded sounds; false when one isn't decoded yet. */
+  private rebuildSync(): boolean {
+    const m = this.m;
+    if (!this.master || this.needs(m).some(([r, v]) => !this.dec.has(`${r}@${v}`))) return false;
+    this.items = this.itemsFor(m);
+    this.master.gain.value = Math.pow(10, m.master_db / 20);
+    this.lim!.threshold.value = m.limit_db;
+    return true;
+  }
+
+  private itemsFor(m: PlayerManifest): AudioItem[] {
+    const buf = (rel: string, ver: number | string = 0) => this.dec.get(`${rel}@${ver}`) ?? null;
+    const items: AudioItem[] = [];
+    // Refino B tracks: muted narration / clip sound (incl. soundbites) / music, hidden graphics' sfx stay silent
+    const noVo = muted(m, "narration");
+    const noClip = muted(m, "video");
+    if (!noVo) m.vo.forEach((v) => {
+      const b = buf(v.file, v.ver ?? 0);
+      if (!b || v.off) return; // off = the line was taken off the timeline (delete_vo): it is not in the render either
+      if (v.parts?.length) { // hand-placed blocks (engine edit_blocks): the render plays the same windows, with the same anti-click fades
+        const dur = v.dur ?? b.duration;
+        v.parts.forEach((p, j) => items.push({ buf: b, t0: p.t0, t1: p.t1, srcIn: p.in, gainDb: v.gain_db, keys: null,
+          fadeIn: Math.max(p.in > 0.001 ? m.edge_fade : 0, j === 0 ? v.fade_in ?? 0 : 0),
+          fadeOut: Math.max(p.out < dur - 0.001 ? m.edge_fade : 0, j === v.parts!.length - 1 ? v.fade_out ?? 0 : 0), loop: false }));
+        return;
+      }
+      items.push({ buf: b, t0: v.t0, t1: v.t1, srcIn: 0, gainDb: v.gain_db, keys: null, fadeIn: v.fade_in ?? 0,
+        fadeOut: v.fade_out ?? 0, loop: false }); // Refino C: hand fades (render: afade)
+    });
+    for (const b of noClip ? [] : m.bites ?? []) { // soundbites: the clip's own voice, from the spine (render: same in, gain, fades)
+      const src = m.sources[b.src];
+      if (!src?.has_audio) continue;
+      const a = buf(src.proxy);
+      if (a && b.parts) { // it went with its pictures (engine link_bites): each part at its own place
+        for (const p of b.parts) if (!p.silent) items.push({ buf: a, t0: p.t0, t1: p.t1, srcIn: b.in + p.in, gainDb: p.keys?.length ? 0 : b.gain_db, keys: p.keys?.length ? p.keys : null,
+          fadeIn: Math.max(m.edge_fade, p.fade_in ?? b.fade_in ?? 0), fadeOut: Math.max(0.06, p.fade_out ?? b.fade_out ?? 0), loop: false });
+      } else if (a) items.push({ buf: a, t0: b.t0, t1: b.t1, srcIn: b.in, gainDb: b.gain_db, keys: null,
+        fadeIn: Math.max(m.edge_fade, b.fade_in ?? 0), fadeOut: Math.max(0.06, b.fade_out ?? 0), loop: false });
+    }
+    for (const s of m.shots) {
+      const src = m.sources[s.src];
+      if (s.kind !== "clip" || s.audio === "mute" || !src?.has_audio || noClip) continue;
+      const b = buf(s.afile ?? src.proxy); // Refino H: a sped-up shot's engine-stretched sound
+      if (!b) continue;
+      items.push({
+        buf: b, t0: s.t0, t1: s.t1, srcIn: s.afile ? 0 : s.in ?? 0, gainDb: s.gain_db ?? 0, keys: s.keys.length ? s.keys : null,
+        fadeIn: Math.max(m.edge_fade, s.fade_in ?? 0), fadeOut: Math.max(m.edge_fade, s.fade_out ?? 0), loop: false,
+      });
+    }
+    for (const o of muted(m, "overlay") ? [] : m.overlays ?? []) { // overlay clips' own sound (render: the same window, gain keys, fades)
+      const src = m.sources[o.src];
+      if (o.kind !== "clip" || o.audio === "mute" || !src?.has_audio || o.hidden) continue;
+      const b = buf(src.proxy);
+      if (!b) continue;
+      items.push({ buf: b, t0: o.t0, t1: o.t1, srcIn: o.in ?? 0, gainDb: 0, keys: o.keys.length ? o.keys : null, fadeIn: m.edge_fade, fadeOut: m.edge_fade, loop: false });
+    }
+    for (const x of hidden(m, "elements") ? [] : m.look?.sfx ?? []) {
+      const b = buf(x.file);
+      if (!b) continue;
+      // trimmed by hand (engine edit_audio sfx_box): only in .. in + (t1 - t) of the file, no click at the cuts (render: same)
+      if (x.cut && x.t1 != null) items.push({ buf: b, t0: x.t, t1: x.t1, srcIn: x.in ?? 0, gainDb: x.gain_db, keys: null, fadeIn: m.edge_fade, fadeOut: m.edge_fade, loop: false });
+      else items.push({ buf: b, t0: x.t, t1: x.t + b.duration, srcIn: 0, gainDb: x.gain_db, keys: null, fadeIn: 0, fadeOut: 0, loop: false });
+    }
+    for (const x of muted(m, "music") ? [] : m.music) { // every lane; blocks of different lanes play at the same time
+      const b = x.file && !x.hidden ? buf(x.file) : null; // a block with its own eye off is silent
+      if (!b) continue;
+      items.push({
+        buf: b, t0: x.t0, t1: x.t1, srcIn: x.src_in, gainDb: 0, keys: x.keys.length ? x.keys : null,
+        fadeIn: x.fade_in, fadeOut: x.fade_out, loop: x.src_in + (x.t1 - x.t0) > b.duration,
+      });
+    }
+    return items;
+  }
+
+  mount(container: HTMLElement): void {
+    container.appendChild(this.root);
+    const fit = () => {
+      const s = Math.min(container.clientWidth / W, container.clientHeight / H);
+      this.root.style.width = `${W * s}px`;
+      this.root.style.height = `${H * s}px`;
+      this.stage.style.transform = `scale(${s})`;
+    };
+    this.ro = new ResizeObserver(fit);
+    this.ro.observe(container);
+    fit();
+    const loop = () => {
+      if (this.dead) return;
+      if (this.playing && this.ctx) {
+        this.t = this.startT + Math.max(0, this.ctx.currentTime - this.startCtx);
+        if (this.t >= this.duration) {
+          this.t = this.duration;
+          this.stopAudio();
+          this.setPlaying(false);
+        }
+        try {
+          this.draw(this.t); // a bad frame must not stop the clock loop (audio would run on with a frozen picture)
+        } catch (e) {
+          console.error("player draw", e);
+        }
+        this.onTime?.(this.t);
+      }
+      this.raf = requestAnimationFrame(loop);
+    };
+    this.raf = requestAnimationFrame(loop);
+  }
+
+  /** The rev of the manifest on screen (the editor skips reloading a rev whose engine manifest it already shows). */
+  get rev(): number {
+    return this.m.rev;
+  }
+
+  get time(): number {
+    return this.t;
+  }
+
+  get isPlaying(): boolean {
+    return this.playing;
+  }
+
+  async play(): Promise<void> {
+    if (!this.ctx || !this.ready || this.playing) return;
+    this.peek(null);
+    if (this.t >= this.duration - 0.02) this.t = 0;
+    // playing is set before the await so a second Space/click during resume() pauses instead of starting a 2nd mix
+    this.startT = this.t;
+    this.startCtx = Number.POSITIVE_INFINITY; // hold the clock at t until the audio is scheduled
+    this.setPlaying(true);
+    if (this.ctx.state !== "running") await this.ctx.resume();
+    if (!this.playing || this.dead) return;
+    this.stopAudio();
+    this.startT = this.t;
+    this.startCtx = this.ctx.currentTime + 0.06;
+    this.schedule(this.startT, this.startCtx);
+  }
+
+  pause(): void {
+    if (!this.playing) return;
+    this.stopAudio();
+    this.setPlaying(false);
+    this.draw(this.t);
+  }
+
+  toggle(): void {
+    if (this.playing) this.pause();
+    else void this.play();
+  }
+
+  seek(t: number): void {
+    if (this.saved) { this.m = this.saved; this.saved = null; this.vidShot = [null, null]; }
+    this.peekT = null;
+    this.t = Math.max(0, Math.min(this.duration, t));
+    if (this.playing && this.ctx) {
+      this.stopAudio();
+      this.startT = this.t;
+      this.startCtx = this.ctx.currentTime + 0.04;
+      this.schedule(this.startT, this.startCtx);
+    }
+    this.draw(this.t);
+    this.settle();
+    this.onTime?.(this.t);
+  }
+
+  destroy(): void {
+    this.dead = true;
+    cancelAnimationFrame(this.raf);
+    cancelAnimationFrame(this.settleRaf);
+    this.stopAudio();
+    this.ro?.disconnect();
+    this.vids.forEach((v) => {
+      v.pause();
+      v.removeAttribute("src");
+      v.load();
+    });
+    this.overlays.forEach((o) => {
+      o.el.pause();
+      o.el.removeAttribute("src");
+    });
+    this.refLayers.clear();
+    this.ovl.destroy();
+    [...this.vgr, ...this.pgr].forEach((g) => g.destroy());
+    this.urls.forEach((u) => URL.revokeObjectURL(u));
+    void this.ctx?.close();
+    this.root.remove();
+  }
+
+  private setPlaying(p: boolean) {
+    this.playing = p;
+    if (!p) {
+      this.vids.forEach((v) => v.pause());
+      this.overlays.forEach((o) => o.el.pause());
+      this.refLayers.pause();
+    }
+    this.onPlaying?.(p);
+  }
+
+  private stopAudio() {
+    for (const n of this.nodes) {
+      try {
+        n.stop();
+      } catch {
+        /* not started yet */
+      }
+      n.disconnect();
+    }
+    this.nodes = [];
+  }
+
+  private schedule(T: number, C: number) {
+    const ctx = this.ctx!;
+    for (const it of this.items) {
+      if (it.t1 <= T + 0.005) continue;
+      const a = Math.max(it.t0, T);
+      const dur = it.t1 - a;
+      const when = C + (a - T);
+      let off = it.srcIn + (a - it.t0);
+      if (it.loop) off %= it.buf.duration;
+      else if (off >= it.buf.duration) continue;
+      const src = ctx.createBufferSource();
+      src.buffer = it.buf;
+      src.loop = it.loop;
+      const g = ctx.createGain();
+      const n = Math.max(2, Math.ceil(dur * 100));
+      const curve = new Float32Array(n);
+      for (let i = 0; i < n; i++) {
+        const tt = a + (dur * i) / (n - 1);
+        let lin = Math.pow(10, (it.gainDb + (it.keys ? dbAt(it.keys, tt) : 0)) / 20);
+        if (it.fadeIn > 0) lin *= Math.min(1, Math.max(0, (tt - it.t0) / it.fadeIn));
+        if (it.fadeOut > 0) lin *= Math.min(1, Math.max(0, (it.t1 - tt) / it.fadeOut));
+        curve[i] = lin;
+      }
+      g.gain.setValueAtTime(curve[0], when);
+      g.gain.setValueCurveAtTime(curve, when, Math.max(0.01, dur));
+      src.connect(g).connect(this.master!);
+      if (it.loop) {
+        src.start(when, off);
+        src.stop(when + dur);
+      } else src.start(when, off, dur);
+      this.nodes.push(src);
+    }
+  }
+
+  private shotAt(t: number): number {
+    const s = this.m.shots;
+    for (let i = 0; i < s.length; i++) if (t < s[i].t1) return i;
+    return s.length - 1;
+  }
+
+  /** The 1-2 layers visible at t: one shot, or the two sides of a transition (same maths as the render's xfade). */
+  private layers(t: number): { list: Layer[]; flash: number } {
+    const shots = this.m.shots;
+    const k = this.shotAt(t);
+    const tr = this.m.transitions || [];
+    const out = tr.find((x) => x.shot === k + 1 && t >= x.at - x.dur / 2);
+    const inn = tr.find((x) => x.shot === k && t < x.at + x.dur / 2);
+    const x = out || inn;
+    if (!x || x.shot < 1 || x.shot >= shots.length) return { list: [{ k, opacity: 1, tx: 0, zoom: 1 }], flash: 0 };
+    const a = x.shot - 1;
+    const b = x.shot;
+    const p = Math.min(1, Math.max(0, (t - (x.at - x.dur / 2)) / x.dur));
+    switch (x.type) {
+      case "fadewhite":
+        return { list: [{ k: p < 0.5 ? a : b, opacity: 1, tx: 0, zoom: 1 }], flash: 1 - Math.abs(2 * p - 1) };
+      case "slideleft":
+        return { list: [{ k: a, opacity: 1, tx: -p * W, zoom: 1 }, { k: b, opacity: 1, tx: (1 - p) * W, zoom: 1 }], flash: 0 };
+      case "zoomin":
+        return { list: [{ k: a, opacity: 1, tx: 0, zoom: 1 + p }, { k: b, opacity: p, tx: 0, zoom: 1 }], flash: 0 };
+      default:
+        return { list: [{ k: a, opacity: 1, tx: 0, zoom: 1 }, { k: b, opacity: p, tx: 0, zoom: 1 }], flash: 0 };
+    }
+  }
+
+  private prep(i: number, k: number, sh: PlayerShot, at: number) {
+    const v = this.vids[i];
+    const url = this.urls.get(sh.src);
+    this.vidShot[i] = k;
+    this.want[i] = at;
+    const fr = sh.framing;
+    if (sh.tf) { // Refino transform (engine framing.tf_layout): crop into the box, rotated; fit = blurred background
+      this.placeTf(v, sh.tf, [1, 0.5, 0.5]);
+      this.vbg[i].style.display = sh.tf.bg ? "block" : "none";
+      this.vsh[i].style.display = "none";
+    } else if (fr) { // whole frame at the engine's box (framing.geometry), scaled about the stage centre like the render
+      const [x, y, w, h] = fr.fg;
+      v.style.cssText = `position:absolute;left:${x}px;top:${y}px;width:${w}px;height:${h}px;object-fit:fill`;
+      this.vbg[i].style.display = "block";
+      const shUrl = fr.mode === "card_text" && fr.shadow_file ? this.urls.get(`f:${fr.shadow_file}`) : undefined;
+      if (fr.mode === "card_text") v.style.borderRadius = `${fr.radius ?? 0}px`;
+      this.vsh[i].style.display = shUrl ? "block" : "none";
+      if (shUrl && this.vsh[i].getAttribute("src") !== shUrl) this.vsh[i].src = shUrl;
+    } else {
+      this.vsh[i].style.display = "none";
+      v.style.cssText = `position:absolute;inset:0;width:${W}px;height:${H}px;object-fit:cover`;
+      v.style.objectPosition = `${(sh.cx ?? 0.5) * 100}% ${(sh.cy ?? 0.5) * 100}%`; // cy: 16:9 / 1:1 (engine face_cy)
+      this.vbg[i].style.display = "none";
+    }
+    if (!sh.tf) this.applyZoom(v, sh);
+    if (!url) { this.vidShot[i] = null; return; } // not fetched yet: claim nothing, so the next draw preps it again
+
+    if (this.vidSrc[i] !== url) {
+      this.vidSrc[i] = url;
+      v.src = url;
+    } else if (v.readyState >= 1 && Math.abs(v.currentTime - at) > 0.02) v.currentTime = at; // an edit that only re-places the picture (a transform drag) must not seek every frame
+  }
+
+  /** Held punch-in: scale z about the canvas point o, clipped back to the shot's box (render: framing.zoom_vf). */
+  private applyZoom(v: HTMLVideoElement, sh: PlayerShot) {
+    const z = sh.zoom;
+    if (!z || z.z <= 1.001) {
+      v.style.transform = "";
+      v.style.clipPath = "";
+      return;
+    }
+    const [x, y, w, h] = sh.framing ? sh.framing.fg : [0, 0, W, H];
+    const ox = Math.min(Math.max(z.o[0] - x, 0), w);
+    const oy = Math.min(Math.max(z.o[1] - y, 0), h);
+    const k = 1 - 1 / z.z;
+    const r = sh.framing?.mode === "card_text" ? ` round ${(sh.framing.radius ?? 0) / z.z}px` : "";
+    v.style.transformOrigin = `${ox}px ${oy}px`;
+    v.style.transform = `scale(${z.z})`;
+    v.style.clipPath = `inset(${oy * k}px ${(w - ox) * k}px ${(h - oy) * k}px ${ox * k}px${r})`;
+  }
+
+  /** fit_blur / Refino fit background: the same frame (a transform's crop of it), cover-scaled x zoom, blurred and
+   *  dimmed (render: framing.ffmpeg_vf / framing.tf_vf). */
+  private drawBg(i: number, sh: PlayerShot, pic: CanvasImageSource) {
+    const v = this.vids[i];
+    const fr = sh.tf?.bg ?? sh.framing;
+    if (!fr || v.readyState < 2 || !v.videoWidth) return;
+    const g = this.vbg[i].getContext("2d");
+    if (!g) return;
+    const [x0, y0, x1, y1] = sh.tf?.crop ?? [0, 0, 1, 1];
+    const cw = v.videoWidth * (x1 - x0);
+    const ch = v.videoHeight * (y1 - y0);
+    const k = bgW() / W;
+    const s = Math.max(bgW() / cw, bgH() / ch) * fr.zoom;
+    const dw = cw * s;
+    const dh = ch * s;
+    g.filter = `blur(${fr.blur * k}px) brightness(${fr.dim})`;
+    g.drawImage(pic, v.videoWidth * x0, v.videoHeight * y0, cw, ch, (bgW() - dw) / 2, (bgH() - dh) / 2, dw, dh);
+  }
+
+  /** Refino transform (engine framing.tf_layout): the crop [x0, y0, x1, y1] of the source drawn into the box
+   *  [cx, cy, w, h] rotated about its centre; `inner` = a photo's Ken Burns [z, kx, ky] inside the box. The element
+   *  is the whole source at the box's scale; clip-path (in its own coordinates) keeps only the visible window. */
+  private placeTf(el: HTMLElement, tf: NonNullable<PlayerShot["tf"]>, inner: [number, number, number]) {
+    const [bx, by, bw, bh] = tf.box;
+    const [x0, y0, x1, y1] = tf.crop;
+    const [z, kx, ky] = inner;
+    const ew = bw / (x1 - x0);
+    const eh = bh / (y1 - y0);
+    const lx = x0 * ew + kx * bw * (1 - 1 / z);
+    const ly = y0 * eh + ky * bh * (1 - 1 / z);
+    el.style.cssText = `position:absolute;left:0;top:0;width:${ew}px;height:${eh}px;object-fit:fill;transform-origin:0 0`;
+    el.style.transform =
+      `translate(${bx}px,${by}px) rotate(${tf.rot}deg) translate(${kx * bw - bw / 2}px,${ky * bh - bh / 2}px) ` +
+      `scale(${z}) translate(${-kx * bw - x0 * ew}px,${-ky * bh - y0 * eh}px)`;
+    el.style.clipPath = `inset(${ly}px ${ew - lx - bw / z}px ${eh - ly - bh / z}px ${lx}px)`;
+  }
+
+  /** Refino "fit" behind a photo: the cropped picture, cover-scaled x zoom, blurred and dimmed (render: tf_vf). */
+  private photoBg(bg: HTMLImageElement, sh: PlayerShot, url: string | undefined) {
+    const tf = sh.tf;
+    const s = this.m.sources[sh.src];
+    if (!tf?.bg || !url || !s?.w || !s?.h) {
+      bg.style.display = "none";
+      return;
+    }
+    const [x0, y0, x1, y1] = tf.crop;
+    const k = Math.max(W / ((x1 - x0) * s.w), H / ((y1 - y0) * s.h)) * tf.bg.zoom;
+    const ew = s.w * k;
+    const eh = s.h * k;
+    if (bg.getAttribute("src") !== url) bg.src = url;
+    bg.style.cssText =
+      `position:absolute;display:block;left:${W / 2 - ((x0 + x1) / 2) * ew}px;top:${H / 2 - ((y0 + y1) / 2) * eh}px;` +
+      `width:${ew}px;height:${eh}px;filter:blur(${tf.bg.blur}px) brightness(${tf.bg.dim})`;
+  }
+
+  /** Per-shot CSS filter on the shot's wrapper: the grade, then the Refino opacity over black (render: lutyuv). */
+  private shotFilter(sh: PlayerShot, bwBaked = false): string {
+    const f: string[] = [];
+    if (sh.grade === "bw" && !bwBaked) f.push("grayscale(1)");
+    const o = sh.tf?.opacity ?? 1;
+    if (o < 0.999) f.push(`brightness(${o})`);
+    return f.length ? f.join(" ") : "none";
+  }
+
+  private draw(t: number) {
+    const shots = this.m.shots;
+    if (!shots.length) return;
+    const { list, flash } = this.layers(t);
+    this.flash.style.opacity = String(flash);
+    const usedV = new Set<number>();
+    let img = 0;
+    list.forEach((L, z) => {
+      const sh = shots[L.k];
+      const srcDur = this.m.sources[sh.src]?.dur ?? Infinity;
+      if (sh.kind === "photo") {
+        const n = img++;
+        const el = this.imgs[n];
+        const wr = this.pwrap[n];
+        const url = this.urls.get(sh.src);
+        if (url && el.getAttribute("src") !== url) el.src = url;
+        const p = (t - sh.t0) / Math.max(0.001, sh.t1 - sh.t0); // past [0,1] inside a transition, like the render
+        const [z0, x0, y0] = sh.kb!.from;
+        const [z1, x1, y1] = sh.kb!.to;
+        const kb: [number, number, number] = [z0 + (z1 - z0) * p, x0 + (x1 - x0) * p, y0 + (y1 - y0) * p];
+        this.photoBg(this.pbg[n], sh, (sh.cgrade && this.pgr[n].bgUrl()) || url);
+        if (sh.tf) this.placeTf(el, sh.tf, kb);
+        else {
+          el.style.cssText = `position:absolute;inset:0;width:${W}px;height:${H}px;object-fit:cover`;
+          el.style.objectPosition = `${(sh.cx ?? 0.5) * 100}% ${(sh.cy ?? 0.5) * 100}%`; // to-camera photo crop position, as the render
+          el.style.transformOrigin = `${kb[1] * 100}% ${kb[2] * 100}%`;
+          el.style.transform = `scale(${kb[0]})`;
+        }
+        this.placeWrap(wr, L.k, `translateX(${L.tx}px) scale(${L.zoom})`);
+        wr.style.opacity = String(L.opacity);
+        wr.style.zIndex = String(z + 1);
+        const gr = this.fxGrade(sh.cgrade, t, sh.grade === "bw");
+        wr.style.filter = PM.fadeFilter(this.shotFilter(sh, gr.bw), sh, t);
+        PM.placeShot(this.pin[n], sh, t);
+        wr.style.visibility = "visible";
+        const pic = this.pgr[n].draw(gr.key, gr.lut); // Refino C grade + the Efeitos filters (WebGL2)
+        this.drawCensor(this.icz[n], L.k, t, el.complete ? pic : null);
+        return;
+      }
+      let i = this.vidShot.findIndex((s, j) => s === L.k && !usedV.has(j));
+      const expected = Math.max(0, Math.min(srcDur - 0.05, PM.srcT(sh, t))); // Refino H: speed
+      if (i < 0) {
+        i = [0, 1].find((j) => !usedV.has(j) && !list.some((o) => o.k === this.vidShot[j])) ?? (usedV.has(0) ? 1 : 0);
+        this.prep(i, L.k, sh, expected);
+      }
+      usedV.add(i);
+      const v = this.vids[i];
+      this.want[i] = expected;
+      PM.setRate(v, sh);
+      if (this.playing) {
+        if (v.paused) {
+          if (v.readyState >= 1) v.currentTime = expected;
+          void v.play().catch(() => undefined);
+        } else if (Math.abs(v.currentTime - expected) > 0.15) v.currentTime = expected;
+      } else {
+        if (!v.paused) v.pause();
+        if (v.readyState >= 1 && Math.abs(v.currentTime - expected) > 0.02) v.currentTime = expected;
+      }
+      const wr = this.vwrap[i];
+      const gr = this.fxGrade(sh.cgrade, t, sh.grade === "bw");
+      const pic = this.vgr[i].draw(gr.key, gr.lut); // Refino C grade + the Efeitos filters (WebGL2)
+      if (sh.framing || sh.tf?.bg) this.drawBg(i, sh, pic);
+      this.placeWrap(wr, L.k, `translateX(${L.tx}px) scale(${L.zoom})`);
+      wr.style.filter = PM.fadeFilter(this.shotFilter(sh, gr.bw), sh, t);
+      PM.placeShot(this.vin[i], sh, t);
+      wr.style.opacity = String(L.opacity);
+      wr.style.zIndex = String(z + 1);
+      wr.style.visibility = "visible";
+      this.drawCensor(this.vcz[i], L.k, t, pic);
+    });
+    for (let j = img; j < 2; j++) this.pwrap[j].style.visibility = "hidden";
+    if (hidden(this.m, "video")) { // Refino B: eye off on the Vídeo track = black picture (the render's drawbox)
+      this.vwrap.forEach((w) => (w.style.visibility = "hidden"));
+      this.pwrap.forEach((w) => (w.style.visibility = "hidden"));
+      this.flash.style.opacity = "0";
+    }
+    // idle video element: hide it and preload the next clip shot
+    const k = this.shotAt(t);
+    for (let j = 0; j < 2; j++) {
+      if (usedV.has(j)) continue;
+      const v = this.vids[j];
+      this.vwrap[j].style.visibility = "hidden";
+      if (!v.paused) v.pause();
+      const n = shots.findIndex((s, i) => i > k && i <= k + 2 && s.kind === "clip");
+      if (n >= 0 && this.vidShot[j] !== n) this.prep(j, n, shots[n], shots[n].in ?? 0);
+    }
+    this.ovl.draw(this.m, t, this.playing);
+    this.drawVig(t);
+    this.endBg.style.visibility = t >= this.body ? "visible" : "hidden";
+    this.drawLook(t);
+    this.refLayers.draw(this.m, t, this.playing);
+    // captions
+    const on = hidden(this.m, "text") ? [] : this.m.captions.chunks.filter((x) => t >= x.t0 && t < x.t1);
+    const c = on[0];
+    if (this.m.captions.mode === "house") {
+      this.drawHouseCaption(c, t);
+      // a caption moved by hand may overlap another: each one after the first gets its own element
+      while (this.capMore.length < on.length - 1) {
+        const els: CapEls = { cap: document.createElement("div"), box: document.createElement("div"), key: "" };
+        this.stage.insertBefore(els.box, this.capBox);
+        this.stage.insertBefore(els.cap, this.cover);
+        styleHouse(els, this.m.captions as never, 7, 6);
+        this.capMore.push(els);
+      }
+      this.capMore.forEach((els, i) => drawHouse(els, this.m.captions as never, on[i + 1], t));
+      return;
+    }
+    const key = c ? `${c.t0}:${c.lines.join("|")}` : "";
+    if (key !== this.capKey) {
+      this.capKey = key;
+      this.cap.textContent = c ? c.lines.join("\n") : "";
+      this.cap.style.transform = `translate(-50%,-50%) scale(${c ? c.scale : 1})`;
+    }
+  }
+
+  /** Graphics, end card, cover and watermark at time t (the same windows as the render's overlays). */
+  private drawLook(t: number) {
+    for (const { g, el } of this.overlays) syncClip(el, g.t0, g.t1, t, this.m.fps, this.playing);
+    this.gfxLayer.style.display = hidden(this.m, "elements") ? "none" : ""; // Refino B: eye off on Elementos (children set their own visibility)
+    const lk = this.m.look;
+    this.cover.style.visibility = lk?.cover && t < lk.cover.t1 && this.cover.getAttribute("src") ? "visible" : "hidden";
+    const seg = lk?.watermark?.segs.find(([a, z]) => t >= a && t < z);
+    if (seg && this.wm.getAttribute("src")) {
+      this.wm.style.top = `${seg[2]}px`;
+      this.wm.style.visibility = "visible";
+    } else this.wm.style.visibility = "hidden";
+  }
+
+  /** House caption: engine-computed centre + keyword box, animated with the ASS ramps (fade, blur, rise, pop). */
+  private drawHouseCaption(c: CaptionChunk | undefined, t: number) {
+    drawHouse(this.capEls, this.m.captions, c, t); // per-chunk font/size/colour/anchor (Refino B, playerLayers.ts)
+  }
+}

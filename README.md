@@ -17,26 +17,37 @@ com o Claude fazendo o trabalho pesado.
 
 ## Instalar (uma vez só)
 1. Assine o **Claude** (plano Pro ou maior) e instale o app **Claude para Windows**: https://claude.ai/download
-2. Instale o **Google Chrome** e a extensão **Claude in Chrome** (https://claude.ai/chrome). Entre na extensão com a
-   mesma conta do Claude.
-3. No Chrome, entre na **sua conta Google** (a que recebeu o convite do canal). Abra o e-mail do YouTube e **aceite o
-   convite** de Editor do canal.
-4. Descompacte este .zip numa pasta fixa, por exemplo `Documentos\Kit IDE`.
-5. Abra o app Claude → aba **Code** → nova sessão → escolha a pasta `Kit IDE`.
-6. Escreva: **"Primeira vez: prepara o computador."** O Claude instala Python, ffmpeg e os programas de transcrição e
-   imagem (o Windows pode pedir para você clicar em "Sim"), e cria o atalho **Kit IDE** na área de trabalho.
+2. Abra o app Claude → aba **Code** → nova sessão (qualquer pasta, por exemplo Downloads) e escreva:
+   **"instala o kit deste zip: Downloads\Kit IDE.zip"** (ou arraste o .zip para a conversa).
+   O Claude faz o resto: cria a pasta `Kit IDE` nos seus Documentos, instala os programas e cria o atalho **Kit IDE**
+   na área de trabalho. Leva uns 20–30 minutos. Enquanto isso:
+   - se o Windows pedir, clique **Sim**;
+   - embaixo da caixa de mensagem do Claude, mude o modo de permissões para **Auto** (assim a edição da noite não
+     para esperando você); se ainda pedir permissão para um comando, escolha **Sempre permitir**.
+3. Só você pode fazer (o Claude te pede na hora certa, uma de cada vez):
+   - entrar no **Chrome** com a conta Google que pode subir vídeos no canal, e **aceitar o convite de Editor**
+     (e-mail do YouTube);
+   - instalar a extensão **Claude in Chrome** (https://claude.ai/chrome) e entrar com sua conta do Claude;
+   - deixar a extensão usar o **studio.youtube.com** quando ela perguntar.
+
+Guia com imagens: abra `COMO-COMECAR.html` nesta pasta.
 
 ## Toda semana
-1. Conecte o HD com as gravações e abra o **Kit IDE** (atalho na área de trabalho). Ele se atualiza sozinho.
-2. **Gravação:** escolha a pasta do HD → Procurar → "Usar esta gravação".
-3. **Preparar:** "Preparar tudo" (uns 5–20 min). Depois "Pedir sugestões". Se o app pedir, abra o Claude na pasta
-   `Kit IDE` e escreva **"sugere os cortes"**.
-4. **Pregação:** confira o que vai sair. Clique num item para assistir; desligue o que deve ficar. Dá para marcar
-   cortes seus e acertar o começo e o fim.
-5. **Cortes:** assista os 5 trechos, ajuste título ou tempo, "Gerar cortes marcados".
-6. **Publicar:** confira título e descrição → "Renderizar pregação completa".
-7. No Claude, escreva **"posta a pregação e os cortes no YouTube"**. Na primeira vez o Chrome pergunta se o YouTube
-   pode acessar "dispositivos na rede local": clique **Permitir**. No fim ele te manda os links.
+1. Conecte o HD com a gravação do culto (ou tenha o vídeo e o arquivo de marcações do Midas na mesma pasta).
+2. No Claude (de preferência numa conversa aberta na pasta **Kit IDE**), escreva: **"edita o vídeo de domingo"**
+   (ou "edita este vídeo: <caminho do vídeo>"). Pode sair: em 1 a 2 horas ele acha a gravação, corta a pregação,
+   faz os 5 cortes e 3 miniaturas. Deixe o notebook **na tomada**.
+   (O botão **Editar o culto mais recente** do app prepara tudo sozinho, mas para escolher os cortes ele precisa do
+   Claude: o app vai pedir para você escrever **"continua a edição"** no Claude.)
+3. Abra o **Kit IDE** → **Revisar e postar**:
+   - assista a pregação; à direita, o que foi tirado. Clique para ouvir; se devia ficar, **Restaurar**;
+   - desmarque algum corte que não deve ser postado ("Ajustar" abre o editor do corte);
+   - confira pregador, título e descrição, escolha a miniatura e, se quiser, escreva uma mudança para o Claude.
+4. Clique **Postar no YouTube**. O Claude faz as mudanças, renderiza de novo se você restaurou algo e posta pelo
+   Chrome. O app mostra o andamento e os links. Na primeira vez o Chrome pergunta se o YouTube pode acessar
+   "dispositivos na rede local": clique **Permitir**.
+
+Quer controle passo a passo? As abas 1–6 do app (Gravação, Preparar, Pregação, Cortes, Ajustar, Publicar) continuam lá.
 
 ## Bom saber
 - Uma pregação de 1 hora leva mais ou menos: 10–20 min para preparar, 30–60 min para renderizar, 1–2 min por corte,
@@ -57,4 +68,5 @@ com o Claude fazendo o trabalho pesado.
 | `.claude\skills\ide-sermon-edit\` | As instruções completas para o Claude |
 | `kit.json` | Configurações: canal, vinheta, título, visibilidade, rodapé |
 | `assets\` | Vinheta, logo, fontes |
+| `INSTALAR.md` | Instruções de instalação para o Claude |
 | `update.py` | Atualização automática pelo GitHub (seus arquivos `work\`, `kit.json`, `log.md`, `lessons.md` ficam) |

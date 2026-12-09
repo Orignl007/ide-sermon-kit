@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kit IDE · Como começar</title>
+<style>
+  :root{--ink:#17171a;--mut:#6b6b74;--line:#e4e4e8;--bg:#fafafa;--acc:#f5c518;--ok:#2f9e5b}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Segoe UI",system-ui,sans-serif}
+  main{max-width:880px;margin:0 auto;padding:40px 24px 80px}
+  header{display:flex;align-items:center;gap:14px;margin-bottom:8px}
+  header img{height:44px}
+  h1{font-size:28px;margin:0}
+  .lead{color:var(--mut);margin:4px 0 32px}
+  h2{font-size:20px;margin:44px 0 6px;padding-top:20px;border-top:1px solid var(--line)}
+  h2 small{color:var(--mut);font-weight:400;font-size:14px;margin-left:8px}
+  .step{display:grid;grid-template-columns:40px 1fr;gap:14px;margin:22px 0}
+  .n{width:32px;height:32px;border-radius:50%;background:var(--ink);color:#fff;display:grid;place-items:center;font-weight:600}
+  .step p{margin:4px 0}
+  .say{display:inline-block;background:#fff8d6;border:1px solid #efd97a;border-radius:6px;padding:2px 10px;font-weight:600}
+  .you{display:inline-block;font-size:12px;font-weight:600;color:#fff;background:#c2410c;border-radius:4px;padding:1px 7px;margin-right:6px;vertical-align:2px}
+  .auto{display:inline-block;font-size:12px;font-weight:600;color:#fff;background:var(--ok);border-radius:4px;padding:1px 7px;margin-right:6px;vertical-align:2px}
+  a{color:#1d4ed8}
+  figure{margin:12px 0 0}
+  figure img{width:100%;border-radius:8px;border:1px solid var(--line);display:block}
+  figcaption{color:var(--mut);font-size:13px;margin-top:6px}
+  /* drawings of other apps (simplified, not screenshots) */
+  .draw{border:1px solid var(--line);border-radius:10px;background:#fff;overflow:hidden;max-width:560px;margin-top:12px;font-size:14px}
+  .bar{background:#f1f1f4;padding:7px 12px;color:var(--mut);font-size:12px;display:flex;gap:6px;align-items:center}
+  .bar i{width:9px;height:9px;border-radius:50%;background:#d4d4da;display:inline-block}
+  .body{padding:16px}
+  .msg{background:#f4f4f6;border-radius:10px;padding:10px 12px;margin:8px 0;max-width:88%}
+  .msg.me{background:#fff8d6;margin-left:auto}
+  .btn{display:inline-block;border-radius:6px;padding:6px 14px;font-weight:600;border:1px solid var(--line);background:#fff}
+  .btn.p{background:#1a73e8;color:#fff;border-color:#1a73e8}
+  .btn.y{background:var(--acc);border-color:var(--acc)}
+  .hl{outline:3px solid #ef4444;outline-offset:3px;border-radius:6px}
+  .tag{font-size:11px;color:var(--mut);float:right}
+  .box{background:#fff;border:1px solid var(--line);border-radius:10px;padding:16px 18px;margin-top:16px}
+  ul{margin:6px 0;padding-left:20px}
+</style>
+</head>
+<body>
+<main>
+<header><img src="assets/logo-ide.png" alt=""><h1>Kit IDE · Como começar</h1></header>
+<p class="lead">Edição das pregações do Ministério IDE. Você instala uma vez; depois, toda semana, é só pedir ao Claude e revisar.</p>
+
+<h2>Instalar <small>uma vez só · 30 minutos</small></h2>
+
+<div class="step"><div class="n">1</div><div>
+  <p><span class="you">VOCÊ</span><b>Instale o Claude</b> e entre na sua conta (plano Pro ou maior): <a href="https://claude.ai/download">claude.ai/download</a></p>
+</div></div>
+
+<div class="step"><div class="n">2</div><div>
+  <p><span class="you">VOCÊ</span>No app Claude, abra a aba <b>Code</b>, comece uma conversa nova e escreva:</p>
+  <p><span class="say">instala o kit deste zip</span> &nbsp;e arraste o arquivo <b>Kit IDE.zip</b> para a conversa.</p>
+  <div class="draw"><div class="bar"><i></i><i></i><i></i>&nbsp; Claude · Code<span class="tag">desenho</span></div><div class="body">
+    <div class="msg me">instala o kit deste zip 📎 Kit IDE.zip</div>
+    <div class="msg">Vou instalar os programas (uns 20-30 min). O Windows pode pedir para você clicar em Sim…</div>
+    <div class="msg">Claude quer rodar: <code>tools\setup.ps1</code> &nbsp; <span class="btn">Permitir</span> <span class="btn hl">Sempre permitir</span></div>
+  </div></div>
+  <p style="margin-top:10px">Enquanto ele instala: se o Windows perguntar, clique <b>Sim</b>. Se o Claude pedir permissão, escolha <b>Sempre permitir</b>.</p>
+  <p><b>Importante:</b> embaixo da caixa de mensagem do Claude, mude o modo de permissões para <b>Auto</b>. Assim a edição da noite nunca para esperando você clicar.</p>
+</div></div>
+
+<div class="step"><div class="n">3</div><div>
+  <p><span class="you">VOCÊ</span><b>No Chrome, entre na conta Google que pode subir vídeos</b> no canal da igreja. Se ainda não aceitou, abra o e-mail do YouTube e clique em <b>Aceitar</b> (você vira Editor do canal).</p>
+  <div class="draw"><div class="bar"><i></i><i></i><i></i>&nbsp; Gmail<span class="tag">desenho</span></div><div class="body">
+    <b>Convite para gerenciar o canal Assembleia de Deus IDE-Fazei Discípulos</b>
+    <p style="color:#6b6b74;margin:6px 0 12px">Você foi convidado como Editor.</p>
+    <span class="btn p hl">Aceitar</span>
+  </div></div>
+</div></div>
+
+<div class="step"><div class="n">4</div><div>
+  <p><span class="you">VOCÊ</span><b>Instale a extensão Claude in Chrome</b>: <a href="https://claude.ai/chrome">claude.ai/chrome</a> → Adicionar ao Chrome → entre com a sua conta do Claude.
+  Quando ela perguntar se pode usar o <b>studio.youtube.com</b>, permita.</p>
+  <div class="draw"><div class="bar"><i></i><i></i><i></i>&nbsp; Chrome Web Store<span class="tag">desenho</span></div><div class="body">
+    <b>Claude</b> <span style="color:#6b6b74">· Anthropic</span> <span class="btn p hl" style="float:right">Adicionar ao Chrome</span>
+    <div style="clear:both"></div>
+  </div></div>
+</div></div>
+
+<div class="step"><div class="n">5</div><div>
+  <p><span class="auto">CLAUDE</span>Ele confere se o canal certo aparece e avisa: <b>"Pronto!"</b> O atalho <b>Kit IDE</b> aparece na área de trabalho.</p>
+</div></div>
+
+<h2>Toda semana <small>2 minutos seus</small></h2>
+
+<div class="step"><div class="n">1</div><div>
+  <p><span class="you">VOCÊ</span>Conecte o HD com a gravação (ou tenha o vídeo e o arquivo de marcações do Midas na mesma pasta) e escreva no Claude:</p>
+  <p><span class="say">edita o vídeo de domingo</span></p>
+  <p>Pode sair. Deixe o notebook <b>na tomada</b>. Leva 1 a 2 horas.</p>
+</div></div>
+
+<div class="step"><div class="n">2</div><div>
+  <p><span class="auto">CLAUDE</span>Acha a gravação, transcreve, tira avisos e tempo morto, escolhe os 5 melhores cortes, faz 3 miniaturas. O app mostra o andamento:</p>
+  <figure><img src="assets/guide/progresso.jpg" alt="Tela do app editando o culto, com a lista de etapas"><figcaption>Kit IDE → Revisar e postar, enquanto edita.</figcaption></figure>
+</div></div>
+
+<div class="step"><div class="n">3</div><div>
+  <p><span class="you">VOCÊ</span>Volte e abra o <b>Kit IDE</b>. Está tudo pronto: a pregação, o que foi tirado, os 5 cortes.</p>
+  <figure><img src="assets/guide/revisar.jpg" alt="Tela Revisar e postar com o vídeo, os trechos tirados e os cortes"></figure>
+</div></div>
+
+<div class="step"><div class="n">4</div><div>
+  <p><span class="you">VOCÊ</span>Confira <b>o que foi tirado</b> (à direita). Clique num trecho para ouvir. Se ele devia ficar, clique <b>Restaurar</b>. Se está tudo certo, não precisa mexer em nada.</p>
+  <figure style="max-width:440px"><img src="assets/guide/restaurar.jpg" alt="Lista do que foi tirado, cada item com o botão Restaurar"></figure>
+</div></div>
+
+<div class="step"><div class="n">5</div><div>
+  <p><span class="you">VOCÊ</span>Para cada corte escolha: <b>Postar no YouTube</b>, <b>Mandar p/ editor</b> (quem coloca a música recebe por e-mail) ou <b>Não usar</b>. Confira pregador e título, escolha a miniatura e clique <b>Postar</b>.</p>
+  <figure><img src="assets/guide/postar.jpg" alt="Cartão Postar no YouTube com título, descrição, três miniaturas e o botão"></figure>
+  <p style="margin-top:10px"><span class="auto">CLAUDE</span>Faz as mudanças que você pediu, posta a pregação e os cortes (como Shorts) e mostra os links aqui.</p>
+  <div class="draw"><div class="bar"><i></i><i></i><i></i>&nbsp; studio.youtube.com<span class="tag">desenho · só na 1ª vez</span></div><div class="body">
+    <b>studio.youtube.com quer</b> procurar e se conectar a dispositivos na sua rede local
+    <p style="margin:12px 0 0"><span class="btn">Bloquear</span> <span class="btn p hl">Permitir</span></p>
+  </div></div>
+  <p>Na primeira postagem o Chrome pergunta isso: clique <b>Permitir</b> (é o seu próprio computador mandando o vídeo para o YouTube).</p>
+</div></div>
+
+<div class="box">
+  <b>Bom saber</b>
+  <ul>
+    <li>Os vídeos prontos ficam em <b>Vídeos\Sermoes IDE</b>. O kit nunca apaga nada do HD.</li>
+    <li>O Claude nunca digita senha nem código: se o Google pedir, é você quem digita.</li>
+    <li>Errou algo (título, onde termina a pregação, um corte)? Diga ao Claude. Ele anota e não repete.</li>
+    <li>Quer controle passo a passo? As abas 1 a 6 do app continuam lá.</li>
+  </ul>
+</div>
+</main>
+</body>
+</html>

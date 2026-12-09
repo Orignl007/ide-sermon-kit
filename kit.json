@@ -4,7 +4,7 @@
   "channel_handle": "@ad-ide",
   "channel_id": "UC5wHrcyf8Fjo5hFVun0eRgg",
   "intro": "assets/intro.mp4",
-  "outro": "assets/intro.mp4",
+  "outro": "assets/outro.mp4",
   "output_folder": "%USERPROFILE%\\Videos\\Sermoes IDE",
   "visibility": "PUBLIC",
   "title_template": "{tema} | {pregador} | AD IDE Orlando",

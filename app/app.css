@@ -77,3 +77,31 @@ footer pre{flex-basis:100%;max-height:200px;overflow:auto;margin:0;font-size:12p
 @keyframes r{to{transform:rotate(360deg)}}
 .empty{color:var(--mut);padding:30px;text-align:center;border:1px dashed var(--line);border-radius:6px}
 @media (max-width:1000px){.split,.split2{grid-template-columns:1fr}.pv{position:static}.form{grid-template-columns:1fr}}
+
+/* ★ Revisar e postar */
+.navsep{width:1px;background:var(--line);margin:14px 6px}
+nav button.rvtab i{border-color:var(--acc);color:var(--acc)}
+.rvgrid{display:grid;grid-template-columns:minmax(0,1fr) 420px;gap:24px}.rvgrid>*{min-width:0}
+#rv-sermon{width:100%;max-height:52vh;background:#000;border-radius:6px;display:block}
+#rv-cutp{width:100%;max-height:200px;background:#000;border-radius:6px;display:block;margin-bottom:8px}
+.rvcuts{max-height:calc(100vh - 470px)}
+.rvcuts .item.restored{opacity:1;border-left-color:#5fcf7f}
+.rvcuts .item .rs{background:none;border:1px solid var(--line);padding:3px 10px;border-radius:4px;font-size:12px;flex:none}
+.rvcuts .item.restored .rs{border-color:#5fcf7f;color:#9fdc9f}
+.rvcuts .item.restored .w{text-decoration:line-through;color:var(--mut)}
+.rvclips{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
+.rvclip{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:8px}
+.rvclip video{width:100%;aspect-ratio:9/16;background:#000;border-radius:4px;display:block}
+.rvclip.off{opacity:.45}.rvclip .t{font-size:12px;margin:6px 0;min-height:32px}
+.rvclip .r{display:flex;justify-content:space-between;align-items:center;font-size:12px}
+.rvclip a{color:var(--acc)}
+.rvclip select{font-size:12px;max-width:100%}.rvclip .lg{font-size:11px;color:var(--mut);margin:-2px 0 6px;max-height:44px;overflow:hidden}
+#rv-post .form{grid-template-columns:1fr 2fr}
+.notes{display:flex;flex-direction:column;gap:4px;color:var(--mut);font-size:12px;margin-top:14px}
+.thumbs{display:flex;gap:12px;flex-wrap:wrap}
+.thumbs label{cursor:pointer;border:2px solid transparent;border-radius:6px;padding:2px;display:block}
+.thumbs label.sel{border-color:var(--acc)}.thumbs input{display:none}
+.thumbs img{width:260px;aspect-ratio:16/9;object-fit:cover;border-radius:4px;display:block}
+button.big{padding:12px 22px;font-size:15px}
+.links a{color:var(--acc);word-break:break-all}
+@media (max-width:1100px){.rvgrid{grid-template-columns:1fr}.rvcuts{max-height:none}}

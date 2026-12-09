@@ -16,6 +16,18 @@ def hms(t):
     return f"{t // 3600}:{t % 3600 // 60:02d}:{t % 60:02d}"
 
 
+def cuda_dlls():
+    """pip's nvidia-cublas/cudnn wheels keep their DLLs in site-packages/nvidia/*/bin: let Windows find them."""
+    import os, site
+    for sp in site.getsitepackages() + [site.getusersitepackages()]:
+        for b in Path(sp, "nvidia").glob("*/bin"):
+            try:
+                os.add_dll_directory(str(b))
+            except (OSError, AttributeError):
+                pass
+            os.environ["PATH"] = str(b) + os.pathsep + os.environ.get("PATH", "")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("video")
@@ -33,22 +45,25 @@ def main():
           ["-i", a.video, "-map", f"0:a:{a.track}", "-ac", "1", "-ar", "16000", str(wav)]
     subprocess.run(cmd, check=True)
 
-    model = None
-    try:
-        model = WhisperModel(a.model or "large-v3-turbo", device="cuda", compute_type="float16")
-        device = "GPU"
-    except Exception:
-        model = WhisperModel(a.model or "small", device="cpu", compute_type="int8")
-        device = "CPU"
-    print(f"Transcribing on {device}...", flush=True)
-    segs, _ = model.transcribe(str(wav), language="pt", word_timestamps=True, vad_filter=True)
+    cuda_dlls()
     out, lines = [], []
-    for s in segs:
-        st, en = s.start + a.t0, s.end + a.t0
-        words = [{"w": w.word, "s": round(w.start + a.t0, 2), "e": round(w.end + a.t0, 2)} for w in (s.words or [])]
-        out.append({"start": round(st, 2), "end": round(en, 2), "text": s.text.strip(), "words": words})
-        lines.append(f"[{hms(st)}] {s.text.strip()}")
-        print(lines[-1], flush=True)
+    for device, name, ct in (("cuda", a.model or "large-v3-turbo", "float16"), ("cpu", a.model or "small", "int8")):
+        try:
+            model = WhisperModel(name, device=device, compute_type=ct)
+            print(f"Transcribing on {'GPU' if device == 'cuda' else 'CPU'} ({name})...", flush=True)
+            segs, _ = model.transcribe(str(wav), language="pt", word_timestamps=True, vad_filter=True)
+            out, lines = [], []
+            for s in segs:
+                st, en = s.start + a.t0, s.end + a.t0
+                words = [{"w": w.word, "s": round(w.start + a.t0, 2), "e": round(w.end + a.t0, 2)} for w in (s.words or [])]
+                out.append({"start": round(st, 2), "end": round(en, 2), "text": s.text.strip(), "words": words})
+                lines.append(f"[{hms(st)}] {s.text.strip()}")
+                print(lines[-1], flush=True)
+            break
+        except Exception as ex:  # no GPU, or its libraries are missing (they load on first use): go on with the CPU
+            if device == "cpu":
+                raise
+            print(f"GPU unavailable ({str(ex)[:120]}), using the CPU", flush=True)
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     Path(a.out + ".json").write_text(json.dumps(out, ensure_ascii=False, indent=0), encoding="utf-8")
     Path(a.out + ".txt").write_text("\n".join(lines), encoding="utf-8")

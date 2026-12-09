@@ -107,5 +107,209 @@
   "video": {
     "crf": 20,
     "preset": "medium"
+  },
+  "v3": {
+    "_note": "Engine v3 (Remotion, tools/clipplan.py + director.py + cliprender.py). Tuned by the Editor session from Phill's 'Cortes pregação' references.",
+    "look_id": "ide",
+    "voice_threshold": 0.18,
+    "min_gap": 0.3,
+    "tail": 0.12,
+    "lead": 0.07,
+    "track_smooth": 1.2,
+    "radio_fx": {
+      "hp": 450,
+      "lp": 2800,
+      "gain_db": 4
+    },
+    "captions": {
+      "accent_max": 3,
+      "max_words": 3,
+      "y": 0.55
+    },
+    "cards": {
+      "max_seconds": 3.0,
+      "min_seconds": 1.6,
+      "default": "black"
+    },
+    "fx": {
+      "auto_flash": 2,
+      "flash_frames": 7,
+      "flash_color": "#ffffff",
+      "flash_spacing": 8
+    },
+    "sfx": {
+      "swell_lead": 0.75,
+      "swell_db": -14,
+      "boom_db": -7,
+      "whoosh_db": -11,
+      "flash_db": -14
+    },
+    "music": {
+      "on": true,
+      "sound": "music",
+      "gain_db": -24,
+      "fade_in": 0.8,
+      "fade_out": 1.5,
+      "swell_db": 4,
+      "swell_last": 7,
+      "duck_cards_db": -6
+    },
+    "audio": {
+      "lufs": -14,
+      "true_peak": -1.5
+    },
+    "sounds": {
+      "whoosh": [
+        "Ripped from reels you sent/whoosh/*.wav",
+        "sfx/Ripped from reels you sent/whoosh/*.wav",
+        "Ripped from reels you sent/swoosh/*.wav",
+        "sfx/Ripped from reels you sent/swoosh/*.wav",
+        "Echoforge Granola pack/whoosh/*.wav",
+        "sfx/Echoforge Granola pack/whoosh/*.wav",
+        "sfx/whoosh/*",
+        "sfx/whoosh-*.mp3"
+      ],
+      "flash": [
+        "Ripped from reels you sent/camera/*flash*.wav",
+        "sfx/Ripped from reels you sent/camera/*flash*.wav",
+        "Ripped from reels you sent/camera/*shutter*.wav",
+        "sfx/Ripped from reels you sent/camera/*shutter*.wav",
+        "sfx/flash/*",
+        "sfx/flash-*.mp3"
+      ],
+      "riser": [
+        "Echoforge Granola pack/riser/vocal-swell-*.wav",
+        "sfx/Echoforge Granola pack/riser/vocal-swell-*.wav",
+        "Ripped from reels you sent/riser/*.wav",
+        "sfx/Ripped from reels you sent/riser/*.wav",
+        "sfx/riser/*",
+        "sfx/riser-*.mp3"
+      ],
+      "boom": [
+        "Ripped from reels you sent/impact/*sub-boom.wav",
+        "sfx/Ripped from reels you sent/impact/*sub-boom.wav",
+        "Ripped from reels you sent/impact/*.wav",
+        "sfx/Ripped from reels you sent/impact/*.wav",
+        "Echoforge Granola pack/impact/bass-drop*.wav",
+        "sfx/Echoforge Granola pack/impact/bass-drop*.wav",
+        "sfx/boom/*",
+        "sfx/boom-*.mp3"
+      ],
+      "music": [
+        "music/*.mp3"
+      ]
+    },
+    "look": {
+      "grade": "contrast(1.1) saturate(1.0) brightness(0.97) sepia(0.04)",
+      "vignette": 0.72,
+      "base_zoom": 1.25,
+      "captions": {
+        "body": {
+          "font": "Inter Tight",
+          "weight": 700,
+          "size": 80,
+          "color": "#ffffff",
+          "spacing": -2,
+          "shadow": "0 3px 16px rgba(0,0,0,.5)"
+        },
+        "small": {
+          "font": "Inter Tight",
+          "weight": 500,
+          "size": 62,
+          "color": "#ffffff",
+          "spacing": -1,
+          "shadow": "0 3px 16px rgba(0,0,0,.5)"
+        },
+        "hot": {
+          "font": "Playfair Display",
+          "weight": 700,
+          "size": 168,
+          "color": "#F6E7A1",
+          "italic": true,
+          "spacing": -3,
+          "shadow": "0 6px 26px rgba(0,0,0,.55)"
+        },
+        "hot_bw_color": "#F5FF0F",
+        "anim": {
+          "frames": 4,
+          "blur": 12
+        },
+        "max_width": 0.84
+      },
+      "cards": {
+        "black": {
+          "bg": "#07040C",
+          "text": {
+            "font": "Inter Tight",
+            "weight": 600,
+            "size": 64,
+            "color": "#ffffff",
+            "spacing": -2
+          },
+          "accent": {
+            "font": "Playfair Display",
+            "weight": 700,
+            "size": 210,
+            "color": "#F6E7A1",
+            "italic": true,
+            "spacing": -4
+          }
+        },
+        "cream": {
+          "bg": "#D5D7CC",
+          "text": {
+            "font": "Inter Tight",
+            "weight": 700,
+            "size": 64,
+            "color": "#141414",
+            "spacing": -2
+          },
+          "accent": {
+            "font": "Playfair Display",
+            "weight": 800,
+            "size": 210,
+            "color": "#C8102E",
+            "italic": true,
+            "spacing": -4
+          }
+        }
+      },
+      "name_tag": {
+        "font": "Inter Tight",
+        "weight": 600,
+        "size": 36,
+        "color": "rgba(255,255,255,.85)",
+        "y": 0.88,
+        "from": 0.8,
+        "seconds": 3
+      },
+      "fonts": [
+        {
+          "family": "Inter Tight",
+          "file": "assets/fonts/InterTight-VF.ttf"
+        },
+        {
+          "family": "Playfair Display",
+          "file": "assets/fonts/PlayfairDisplay-Italic-VF.ttf",
+          "style": "italic"
+        },
+        {
+          "family": "Anton",
+          "file": "assets/fonts/Anton-Regular.ttf",
+          "weight": 400
+        }
+      ],
+      "face_y": {
+        "wide": 0.33,
+        "tight": 0.3
+      }
+    },
+    "camera": {
+      "wide": 1.0,
+      "tight": 1.42,
+      "max_shot": 4.5,
+      "min_shot": 1.1,
+      "punch_lead": 0.06
+    }
   }
 }

@@ -7,7 +7,7 @@
 
 Without the `claude` command, `run` exits with code 3 and the app tells the editor to ask Claude in the chat.
 """
-import sys as _s; _s.stdout.reconfigure(errors="replace")
+import sys as _s; _s.stdout.reconfigure(encoding="utf-8", errors="replace")
 import json, re, shutil, subprocess, sys
 from pathlib import Path
 
@@ -65,6 +65,10 @@ def check(data):
                       "cartoes": [{"from": round(float(k["from"]), 2), "to": round(float(k["to"]), 2),
                                    "text": str(k.get("text", ""))[:40]}
                                   for k in (c.get("cartoes") or []) if a <= float(k.get("from", -1)) < b][:2],
+                      "radio": [{"from": round(float(k["from"]), 2), "to": round(float(k["to"]), 2)}
+                                for k in (c.get("radio") or []) if a <= float(k.get("from", -1)) < float(k.get("to", -1)) <= b][:1],
+                      "flash": [{"from": round(float(k["from"]), 2)} for k in (c.get("flash") or [])
+                                if a < float(k.get("from", -1)) < b][:3],
                       "legenda": str(c.get("legenda", ""))[:600]})
     data["cuts"] = merged
     data["clips"] = clips[:8]

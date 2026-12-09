@@ -11,16 +11,76 @@
 <header>
   <div class="brand"><img src="/logo.png" alt=""><span>Kit IDE <b>Pregações</b></span></div>
   <nav id="tabs">
+    <button data-v="revisar" class="rvtab"><i>★</i>Revisar e postar</button>
+    <span class="navsep" title="Passo a passo (manual)"></span>
     <button data-v="gravacao"><i>1</i>Gravação</button>
     <button data-v="preparar"><i>2</i>Preparar</button>
     <button data-v="pregacao"><i>3</i>Pregação</button>
     <button data-v="cortes"><i>4</i>Cortes</button>
-    <button data-v="publicar"><i>5</i>Publicar</button>
+    <button data-v="ajustar"><i>5</i>Ajustar</button>
+    <button data-v="publicar"><i>6</i>Publicar</button>
   </nav>
   <div class="ver"><span id="ver"></span><button id="upd" class="link" hidden>Atualizar</button></div>
 </header>
 
 <main>
+<!-- ★ autopilot result: review what was cut, restore, pick the thumbnail, post -->
+<section id="v-revisar" class="view wide">
+  <div id="rv-idle">
+    <h1>Editar o culto de domingo</h1>
+    <p class="sub">Conecte o HD com a gravação e clique. O kit acha o culto, corta a pregação, faz os 5 cortes e a miniatura.
+      Leva 1 a 2 horas: pode deixar o computador trabalhando (na tomada). Ou peça ao Claude: <b>"edita o vídeo de domingo"</b>.</p>
+    <div class="row"><button id="rv-go" class="primary">Editar o culto mais recente</button>
+      <span class="hint">Procura em todos os discos conectados.</span></div>
+  </div>
+  <div id="rv-run" hidden>
+    <h1 id="rv-runh">Editando o culto…</h1>
+    <p class="sub" id="rv-runsub"></p>
+    <ol class="checks" id="rv-steps"></ol>
+    <div id="rv-wait" class="note" hidden>
+      O Claude precisa ler a pregação para escolher os cortes. Abra o app <b>Claude</b> na pasta <b>Kit IDE</b> e escreva:
+      <div class="copy"><code>continua a edição</code><button data-copy="continua a edição">Copiar</button></div>
+      Esta tela atualiza sozinha.
+    </div>
+    <p class="warn" id="rv-err" hidden></p>
+  </div>
+  <div id="rv-done" hidden>
+    <div class="head"><h1 id="rv-h">Pronto para revisar</h1><span class="hint" id="rv-sub"></span></div>
+    <div class="rvgrid">
+      <div>
+        <video id="rv-sermon" controls preload="metadata"></video>
+        <div id="rv-dirty" class="note" hidden></div>
+        <h2 class="mt">Cortes para Reels e Shorts</h2>
+        <p class="sub small">Para cada corte: postar no YouTube, mandar para o editor (música e acabamento) ou não usar. "Ajustar" abre o editor do corte.</p>
+        <div id="rv-clips" class="rvclips"></div>
+      </div>
+      <div class="right">
+        <div class="head"><h2>O que foi tirado da pregação</h2><span class="hint" id="rv-cutsum"></span></div>
+        <p class="sub small">Clique para assistir o trecho. Se ele devia ficar, clique em <b>Restaurar</b>.</p>
+        <video id="rv-cutp" preload="metadata" controls></video>
+        <div id="rv-cuts" class="list rvcuts"></div>
+      </div>
+    </div>
+    <div class="card" id="rv-post">
+      <div class="head"><h2>Postar no YouTube</h2><span class="hint" id="rv-chan"></span></div>
+      <div class="form">
+        <label>Pregador<input id="rv-pregador" placeholder="ex.: Pr. Washington Silva"></label>
+        <label>Título<input id="rv-titulo" maxlength="100"></label>
+        <label class="full">Descrição<textarea id="rv-descricao" rows="5"></textarea></label>
+      </div>
+      <label class="full" id="rv-mailrow">E-mail de quem edita os cortes (música e acabamento)
+        <input id="rv-clipsto" type="email" placeholder="ex.: editor@gmail.com"></label>
+      <h3 class="mt">Miniatura</h3>
+      <div id="rv-thumbs" class="thumbs"></div>
+      <label class="full notes">Alguma mudança antes de postar? (opcional)
+        <textarea id="rv-notes" rows="2" placeholder="ex.: no corte 3 troca o título para…"></textarea></label>
+      <div class="row"><button id="rv-postbtn" class="primary big">Postar no YouTube</button>
+        <button id="rv-cancel" class="link" hidden>cancelar pedido</button></div>
+      <div id="rv-poststate"></div>
+    </div>
+  </div>
+</section>
+
 <!-- 1 -->
 <section id="v-gravacao" class="view">
   <h1>Qual culto vamos editar?</h1>
@@ -91,6 +151,15 @@
 </section>
 
 <!-- 5 -->
+<section id="v-ajustar" class="view">
+  <h1>Ajustar os cortes</h1>
+  <p class="sub">Depois de gerar, ajuste cada corte do seu jeito: cortes, plano aberto ou fechado, flash, cartões, preto e branco,
+    voz de rádio, sons e música. Tudo aparece na hora no vídeo. O kit aprende com o que você muda.</p>
+  <div id="ajlist"></div>
+  <p class="hint" id="ajnone">Nenhum corte para ajustar ainda. Gere os cortes na etapa 4.</p>
+</section>
+
+<!-- 6 -->
 <section id="v-publicar" class="view">
   <h1>Publicar</h1>
   <div class="form">
@@ -118,5 +187,6 @@
   <pre id="jobpre" hidden></pre>
 </footer>
 <script src="/app.js"></script>
+<script src="/review.js"></script>
 </body>
 </html>

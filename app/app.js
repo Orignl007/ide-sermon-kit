@@ -20,7 +20,7 @@ function show(v) {
   view = v; localStorage.view = v;
   $$("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.v === v));
   $$(".view").forEach(s => s.classList.toggle("on", s.id === "v-" + v));
-  ({gravacao: drawScan, preparar: drawPrep, pregacao: drawSermon, cortes: drawClips, publicar: drawPublish})[v]?.();
+  ({revisar: drawReview, gravacao: drawScan, preparar: drawPrep, pregacao: drawSermon, cortes: drawClips, ajustar: loadAjustar, publicar: drawPublish})[v]?.();
 }
 $$("#tabs button").forEach(b => b.onclick = () => show(b.dataset.v));
 document.addEventListener("click", e => {
@@ -48,6 +48,7 @@ async function poll() {
     if (was && j.status !== "running") { await loadData(); show(view); }
   }
   if (view === "preparar") drawPrep();
+  if (view === "revisar") drawReview(true);
   if (!SUG && f.suggest) { await loadData(); if (view === "preparar") drawPrep(); }
 }
 $("#joblog").onclick = () => $("#jobpre").hidden = !$("#jobpre").hidden;
@@ -282,9 +283,27 @@ $("#mksermon").onclick = async () => {
 };
 
 // ---------- start ----------
-(async () => {
-  await poll(); await loadData();
-  if (!S.session?.source) view = "gravacao";
+// after every script (review.js defines drawReview) has run; a failed first poll must not stop the polling
+document.addEventListener("DOMContentLoaded", async () => {
+  try { await poll(); await loadData(); } catch (e) { console.error(e); }
+  if (S.auto?.stage || !S.session?.source) view = "revisar";  // the autopilot's result is the home screen
   show(view);
   setInterval(poll, 1500);
-})();
+});
+
+
+// ---- 5. Ajustar (engine v3 fine-tune; opens ajustar.html per clip) ----
+async function loadAjustar() {
+  const r = await (await fetch("/api/clips")).json();
+  const box = document.getElementById("ajlist");
+  box.innerHTML = "";
+  (r.clips || []).forEach(c => {
+    const a = document.createElement("a");
+    a.className = "rec"; a.href = "/studio.html?c=" + encodeURIComponent(c.slug); a.target = "_blank";
+    a.style.cssText = "display:block;color:inherit;text-decoration:none";
+    a.innerHTML = `<div class="t"><b></b><span class="hint">${Math.round(c.duration)}s · Ajustar →</span></div>`;
+    a.querySelector("b").textContent = c.title || c.slug;
+    box.appendChild(a);
+  });
+  document.getElementById("ajnone").hidden = !!(r.clips || []).length;
+}
