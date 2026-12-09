@@ -149,8 +149,8 @@ def sermon_steps():
     plan = {"source": sess["source"], "start": sm["from"], "end": sm["to"], "audio_track": int(sess.get("track", 0)),
             "cuts": [[c["from"], c["to"]] for c in sug.get("cuts", []) if c.get("on")],
             "transcript": "work/culto.json", "out": str(out)}
-    hook = hook_step(sess, sug)
-    if hook:
+    hook, use_hook = hook_step(sess, sug)
+    if use_hook:  # also when hook.mp4 is already up to date and needs no new render
         plan["hook"] = str(WORK / "hook.mp4")
     wj(WORK / "plan.json", plan)
     sess["sermon_out"] = str(out)
@@ -160,26 +160,27 @@ def sermon_steps():
 
 def hook_step(sess, sug):
     """The 8-25 s opening hook (16:9, before the intro): suggest.json "hook", else the first clip's start.
-    Rendered once per range; [] without the v3 clip engine."""
+    Returns (steps, use): use is True whenever the video opens with a hook; steps is [] when hook.mp4 is current."""
     if not V3:
-        return []
+        return [], False
     cfg = (rj(KIT / "style/clips.json", {}).get("v3") or {}).get("hook") or {}
     hk = sug.get("hook")
     if not hk:  # no hook picked: the start of the best clip
         c = next((c for c in sug.get("clips", []) if c.get("on")), None)
         if not c:
-            return []
+            return [], False
         hk = {"from": c["from"], "to": min(c["to"], c["from"] + cfg.get("fallback_seconds", 15)), "enfase": c.get("enfase", [])}
     a = float(hk["from"])
     b = min(float(hk["to"]), a + cfg.get("max_seconds", 25))
     extra = {k: hk.get(k, []) for k in ("enfase", "cartoes", "flash")}
     sig = {"source": sess["source"], "from": a, "to": b, "extra": extra}
     if (WORK / "hook.mp4").exists() and rj(WORK / "hook.json", {}) == sig:
-        return []
+        return [], True
+    (WORK / "hook.mp4").unlink(missing_ok=True)  # a failed render must not leave the old hook under the new range
     wj(WORK / "hook.json", sig)
     return [("Abertura (gancho)", [PY, "tools/clipv3.py", sess["source"], str(a), str(b), str(WORK / "hook.mp4"),
                                    "--slug", "gancho", "--variant", "hook", "--track", str(sess.get("track", 0)),
-                                   "--extra", json.dumps(extra, ensure_ascii=False)])]
+                                   "--extra", json.dumps(extra, ensure_ascii=False)])], True
 
 
 def render_clips(only=None):
