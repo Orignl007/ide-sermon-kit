@@ -88,7 +88,7 @@ function drawScan() {
     const k = r.keep;
     const s0 = k.length && k[0].from != null ? k[0].from : 0, s1 = k.length && k[k.length - 1].to != null ? k[k.length - 1].to : r.duration;
     const name = r.path.split(/[\\/]/).pop();
-    const marks = r.marks.map(m => `${hms(m.t)}  ${m.kind === "start" ? "Início" : "Fim"} do sermão`).join("\n");
+    const marks = r.marks.map(m => `${hms(m.t)}  ${esc(m.label || (m.kind === "start" ? "Início do sermão" : "Fim do sermão"))}`).join("\n");
     h += `<div class="rec ${i === selRec ? "sel" : ""}" data-i="${i}">
       <div class="t"><b>${esc(name)}</b><span class="hint">começou ${r.started.slice(11)} · ${hms(r.duration)} · ${r.size_gb} GB</span></div>
       <div class="m">${marks || "Sem marcações do Midas nesta gravação."}${r.notes.length ? "\n" + r.notes.map(esc).join("\n") : ""}</div>
@@ -106,7 +106,9 @@ function drawScan() {
       if (a == null || b == null || b <= a) return alert("Confira os horários (h:mm:ss).");
       const gaps = [];
       for (let i = 1; i < r.keep.length; i++) if (r.keep[i - 1].to != null && r.keep[i].from != null) gaps.push([r.keep[i - 1].to, r.keep[i].from]);
-      await api("/api/session", {source: r.path, from: a, to: b, date: scanData.day, track: 0, midas_gaps: gaps, clip_out: {}, sermon_out: null});
+      for (const c of r.midas_cuts || []) if (c.from >= a && c.to <= b) gaps.push([c.from, c.to]);
+      const clips = (r.midas_clips || []).filter(c => c.from >= a && c.to <= b).map(c => [c.from, c.to]);
+      await api("/api/session", {source: r.path, from: a, to: b, date: scanData.day, track: 0, midas_gaps: gaps, midas_clips: clips, clip_out: {}, sermon_out: null});
       await poll(); show("preparar");
     };
   });

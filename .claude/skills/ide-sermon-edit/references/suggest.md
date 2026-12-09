@@ -54,6 +54,9 @@ Pick 5 (best first), each 30–90 s:
    the appeal/climax, a sentence people will want to share.
 7. Avoid: inside jokes, names of members, money/offering, anything that only makes sense in the room.
 8. Clips must not overlap each other and must not fall inside a cut.
+9. **Midas clip marks** (`midas_clips` in marks.json): someone in the booth pressed "Clipe" at that moment. Always
+   build one of the 5 clips around each of them (stretch it to 30–90 s on sentence edges so it works alone), unless
+   it truly can't stand alone: then say why in that clip's `why`.
 
 `title` = the hook text shown on top of the clip for 3 s: max 6 words, Portuguese, no emoji, no clickbait lies.
 `score` 1–10 = how sure you are it works alone.
