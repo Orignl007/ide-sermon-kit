@@ -19,7 +19,7 @@ com o Claude fazendo o trabalho pesado.
 1. Assine o **Claude** (plano Pro ou maior) e instale o app **Claude para Windows**: https://claude.ai/download
 2. Abra o app Claude → aba **Code** → nova sessão (qualquer pasta, por exemplo Downloads) e escreva:
    **"instala o kit deste zip: Downloads\Kit IDE.zip"** (ou arraste o .zip para a conversa).
-   O Claude faz o resto: cria a pasta `Kit IDE` nos seus Documentos, instala os programas e cria o atalho **Kit IDE**
+   O Claude faz o resto: cria a pasta `Kit IDE` na sua pasta de usuário (`C:\Users\<você>\Kit IDE`, fora do OneDrive), instala os programas e cria o atalho **Kit IDE**
    na área de trabalho. Leva uns 20–30 minutos. Enquanto isso:
    - se o Windows pedir, clique **Sim**;
    - embaixo da caixa de mensagem do Claude, mude o modo de permissões para **Auto** (assim a edição da noite não

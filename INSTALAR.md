@@ -3,10 +3,12 @@
 The editor gave you this kit's zip and wrote something like **"instala o kit deste zip"**. Do all of it yourself; talk
 to him in short, simple Brazilian Portuguese, one thing at a time. He is not a programmer.
 
-1. **Unzip.** His real Documents folder: `[Environment]::GetFolderPath('MyDocuments')` (OneDrive may redirect it; never
-   assume `%USERPROFILE%\Documents`). The zip already holds a `Kit IDE` folder, so extract INTO Documents:
-   `Expand-Archive -Force -Path "<zip>" -DestinationPath "<Documents>"` → `<Documents>\Kit IDE`. If a kit is already
-   there, extract to a temp folder and copy over it, keeping its `work\`, `kit.json`, `log.md` and `lessons.md`.
+1. **Unzip** into his user folder, NOT Documents (OneDrive often syncs Documents and would upload GBs of video every
+   week). The zip already holds a `Kit IDE` folder, so extract INTO `$env:USERPROFILE`:
+   `Expand-Archive -Force -Path "<zip>" -DestinationPath "$env:USERPROFILE"` → `<kit>` = `%USERPROFILE%\Kit IDE`. If a kit
+   is already there, extract to a temp folder and copy over it, keeping its `work\`, `kit.json`, `log.md` and
+   `lessons.md`. An older kit in Documents (`[Environment]::GetFolderPath('MyDocuments')`\Kit IDE): close the app, move
+   that whole folder to `%USERPROFILE%\Kit IDE` first, then update it the same way (setup fixes the shortcut).
 2. **Install the programs**, as a background command: `powershell -ExecutionPolicy Bypass -File "<kit>\tools\setup.ps1"`.
    First tell him: "Vou instalar os programas (uns 20-30 min). O Windows pode pedir para você clicar em **Sim**; e se eu
    pedir permissão para um comando, escolha **Sempre permitir**. Melhor ainda: embaixo da caixa de mensagem, mude o modo

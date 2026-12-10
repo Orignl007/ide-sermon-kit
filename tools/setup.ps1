@@ -102,7 +102,11 @@ if (-not $chrome) {
 if (-not $Desktop) { $Desktop = [Environment]::GetFolderPath('Desktop') }  # -Desktop <folder>: tests put it elsewhere
 $lnk = Join-Path $Desktop 'Kit IDE.lnk'
 New-Item -ItemType Directory -Force $Desktop | Out-Null
-if (-not (Test-Path $lnk)) {
+# a shortcut left from an older install place (e.g. the kit was moved out of OneDrive) is rebuilt
+$stale = (Test-Path $lnk) -and ((New-Object -ComObject WScript.Shell).CreateShortcut($lnk).WorkingDirectory -ne $kit)
+if ($stale -and -not $Check) { Remove-Item $lnk -Force }
+if ($stale -and $Check) { Write-Host 'MISSING  desktop shortcut Kit IDE points to an old folder'; $ok = $false }
+elseif (-not (Test-Path $lnk)) {
   if ($Check) { Write-Host 'MISSING  desktop shortcut Kit IDE'; $ok = $false }
   else {
     $pyw = (& py -3.12 -c "import sys, pathlib; print(pathlib.Path(sys.executable).with_name('pythonw.exe'))").Trim()
@@ -112,6 +116,11 @@ if (-not (Test-Path $lnk)) {
     Write-Host 'OK       desktop shortcut Kit IDE created'
   }
 } else { Write-Host 'OK       desktop shortcut Kit IDE' }
+# 4c. not inside OneDrive: it would upload the GBs of video in work\ every week
+$od = @($env:OneDrive, $env:OneDriveConsumer, $env:OneDriveCommercial) | Where-Object { $_ } | ForEach-Object { $_.TrimEnd('\') + '\' }
+if ($od | Where-Object { ($kit + '\').StartsWith($_, [StringComparison]::OrdinalIgnoreCase) }) {
+  Write-Host "MOVE     the kit is inside OneDrive ($kit): move the folder to $env:USERPROFILE\Kit IDE and run setup again"; $ok = $false
+} else { Write-Host 'OK       kit folder outside OneDrive' }
 # 5. free space for renders (a 1 h sermon is ~1-2 GB, plus Chrome keeps a copy while uploading)
 $free = [math]::Round((Get-PSDrive C).Free / 1GB, 1)
 Write-Host ("{0}  {1} GB free on C: (want 10+)" -f ($(if ($free -ge 10) {'OK      '} else {'LOW     '})), $free)
