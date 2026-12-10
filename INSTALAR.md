@@ -21,7 +21,7 @@ to him in short, simple Brazilian Portuguese, one thing at a time. He is not a p
 4. **What only he can do** (ask one at a time, wait for each, check each):
    1. **Chrome signed in to the Google account that can upload** to the church channel (the one invited as **Editor**).
       If he hasn't accepted the invitation yet: the email from YouTube → **Aceitar**. Check later in step 5.
-   2. **Claude in Chrome** extension: https://claude.ai/chrome → Adicionar ao Chrome → sign in with his Claude account.
+   2. **Claude in Chrome** extension: https://claude.ai/chrome → **Usar no Chrome** (older store pages: "Adicionar ao Chrome") → **Adicionar extensão** → sign in with his Claude account.
       Check it's connected: load the Chrome tools (`list_connected_browsers` / `tabs_context_mcp`); a tab list = OK.
    3. When the extension asks to act on **studio.youtube.com**: allow it.
 5. **Check the channel** (no upload): open `https://studio.youtube.com/channel/<kit.json channel_id>` in a new Chrome tab
