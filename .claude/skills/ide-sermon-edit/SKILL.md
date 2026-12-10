@@ -27,7 +27,7 @@ He plugs in the HD and asks you to edit. The aim: he comes back 1-2 h later, rev
      in the review screen, never guess). Then step 3.
    - **Exit 1**: read the `ERRO:` line and `work\jobs\auto.log`, fix what you can (no recording found → ask which
      folder; see Judgement calls), then run `start` again: it skips what is already done.
-3. Background command: `py -3.12 tools\auto.py finish` (5 clips, full sermon, 3 thumbnails; about 40-60 min). When it
+3. Background command: `py -3.12 tools\auto.py finish` (5 clips, full sermon, thumbnails: 4 photos x 3 designs; about 40-60 min). When it
    ends tell him: "Pronto para revisar: abra o app, aba **Revisar e postar**."
 4. Background command right after: `py -3.12 tools\auto.py wait-post`. It returns when he clicks **Postar no YouTube**
    and prints his request: the `clips` to post, the `thumb`, his `notes`; the approved title/description are now in
@@ -55,7 +55,7 @@ to write **"continua a edição"**: read `work\auto.json`, write the suggestions
 4. **Pregação / Cortes / Ajustar**: he switches cuts on/off, edits and renders clips.
 5. **Publicar**: title/description in `work\suggest.json` `meta`; renders the full sermon. Outputs are in
    `work\session.json` (`sermon_out`, `clip_out`).
-6. **"posta a pregação e os cortes"** → Upload (all clips, thumbnail `work\thumbs\thumb-1.jpg` if it exists).
+6. **"posta a pregação e os cortes"** → Upload (all clips, thumbnail = the first `file` in `work\thumbs\thumbs.json` if it exists).
 
 ## First time on this computer
 Run `powershell -ExecutionPolicy Bypass -File tools\setup.ps1 -Check`. Anything MISSING → run without `-Check` (winget;

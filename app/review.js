@@ -105,12 +105,26 @@ function rvClips() {
   rvMail();
 }
 
+const RV_STYLE = {classico: "Clássico", serifa: "Serifa", painel: "Painel"};
 function rvThumbs() {
   const T = S.thumbs?.items || [];
-  if (rvThumb == null && T.length) rvThumb = T[0].file;
-  $("#rv-thumbs").innerHTML = T.length ? T.map(t => `<label class="${t.file === rvThumb ? "sel" : ""}"><input type="radio" name="thumb" value="${esc(t.file)}" ${t.file === rvThumb ? "checked" : ""}><img src="/thumb?f=${encodeURIComponent(t.file)}&k=${Math.round(S.auto?.ready || 0)}" alt=""></label>`).join("")
-    : '<p class="hint">Sem miniaturas (o YouTube escolhe uma imagem do vídeo).</p>';
-  $$("#rv-thumbs input").forEach(r => r.onchange = () => { rvThumb = r.value; rvThumbs(); });
+  if (!T.some(t => t.file === rvThumb)) rvThumb = T.length ? T[0].file : null;
+  const src = f => `/thumb?f=${encodeURIComponent(f)}&k=${Math.round(S.auto?.ready || 0)}`;
+  if (!T.length) { $("#rv-thumbs").innerHTML = '<p class="hint">Sem miniaturas (o YouTube escolhe uma imagem do vídeo).</p>'; return; }
+  if (T[0].shot == null) {  // older run: one list of finished thumbnails
+    $("#rv-thumbs").innerHTML = T.map(t => `<label class="${t.file === rvThumb ? "sel" : ""}"><input type="radio" name="thumb" value="${esc(t.file)}" ${t.file === rvThumb ? "checked" : ""}><img src="${src(t.file)}" alt=""></label>`).join("");
+    $$("#rv-thumbs input").forEach(r => r.onchange = () => { rvThumb = r.value; rvThumbs(); });
+    return;
+  }
+  // photo of the preacher x design: pick each one separately, the big image shows the result
+  const cur = T.find(t => t.file === rvThumb);
+  const shots = [...new Set(T.map(t => t.shot))], styles = [...new Set(T.map(t => t.style))];
+  const pick = (sh, st) => T.find(t => t.shot === sh && t.style === st) || T.find(t => t.shot === sh);
+  const opt = (t, on, label) => `<button type="button" class="topt${on ? " sel" : ""}" data-f="${esc(t.file)}" title="${esc(label)}"><img src="${src(t.file)}" alt=""><span>${esc(label)}</span></button>`;
+  $("#rv-thumbs").innerHTML = `<img class="tbig" src="${src(cur.file)}" alt="Miniatura escolhida">
+    <div class="trow"><span class="tlab">Foto</span>${shots.map(sh => opt(pick(sh, cur.style), sh === cur.shot, `Foto ${sh}`)).join("")}</div>
+    <div class="trow"><span class="tlab">Estilo</span>${styles.map(st => opt(pick(cur.shot, st), st === cur.style, RV_STYLE[st] || st)).join("")}</div>`;
+  $$("#rv-thumbs .topt").forEach(b => b.onclick = () => { rvThumb = b.dataset.f; rvThumbs(); });
 }
 
 function rvTitle(name) {  // kit.json title_template; no name -> that part is dropped

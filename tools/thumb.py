@@ -1,12 +1,13 @@
 """YouTube thumbnails for the sermon: the preacher's best frames with the theme written big on the left.
 Style rules and the channels they come from: tools/thumb-style.md.
 
-  py tools\\thumb.py [--kit <kit folder>] [--n 3] [--text "Discernir o *corpo* do Senhor"]
+  py tools\\thumb.py [--kit <kit folder>] [--n 4] [--text "Discernir o *corpo* do Senhor"]
 
 Reads <kit>\\work\\session.json, suggest.json (sermon range + meta) and culto.signals.json (faces, loudness) and writes
-  <kit>\\work\\thumbs\\thumb-1.jpg ... thumb-N.jpg   1280x720 JPG, under 2 MB (YouTube's limit)
-  <kit>\\work\\thumbs\\thumbs.json                   {"items":[{"file","t","text","accent"}], "text"}
-  <kit>\\work\\thumbs\\thumbs-sheet.jpg              contact sheet (full size + small size, to check legibility)
+N photos of the preacher, each in all 3 designs (the review screen picks the photo and the design separately):
+  <kit>\\work\\thumbs\\thumb-<photo>-<design>.jpg    1280x720 JPG, under 2 MB (YouTube's limit)
+  <kit>\\work\\thumbs\\thumbs.json                   {"items":[{"file","t","text","accent","shot","style"}], "text", "styles"}
+  <kit>\\work\\thumbs\\thumbs-sheet.jpg              contact sheet: a row per photo, a column per design
 Text = --text, else meta.thumb_text, else meta.tema; kept to 2-5 words, 1-4 lines, as big as fits. Mark the accent
 word with *stars*, otherwise the last content word is accented. The 3 thumbs are 3 proven layouts (classico: dark
 photo, white caps, yellow accent word; serifa: accent word in bold italic serif; painel: flat yellow panel with dark
@@ -422,21 +423,21 @@ def save_jpg(im, path):
             return
 
 
-def sheet(ims, path):
-    big, small, pad = (640, 360), (320, 180), 20
-    cols = len(ims)
-    sh = Image.new("RGB", (pad + cols * (big[0] + pad), pad * 3 + big[1] + small[1]), (24, 24, 28))
-    for i, im in enumerate(ims):
-        x = pad + i * (big[0] + pad)
-        sh.paste(im.resize(big, Image.LANCZOS), (x, pad))
-        sh.paste(im.resize(small, Image.LANCZOS), (x, pad * 2 + big[1]))
+def sheet(rows, path):
+    """One row per photo, one column per design (480 px wide: about the size the YouTube home page shows)."""
+    size, pad = (480, 270), 16
+    cols = max(len(r) for r in rows)
+    sh = Image.new("RGB", (pad + cols * (size[0] + pad), pad + len(rows) * (size[1] + pad)), (24, 24, 28))
+    for j, row in enumerate(rows):
+        for i, im in enumerate(row):
+            sh.paste(im.resize(size, Image.LANCZOS), (pad + i * (size[0] + pad), pad + j * (size[1] + pad)))
     sh.save(path, "JPEG", quality=88)
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--kit", default=str(TOOLKIT))
-    ap.add_argument("--n", type=int, default=3)
+    ap.add_argument("--n", type=int, default=4, help="photos of the preacher (each one in every design)")
     ap.add_argument("--text")
     a = ap.parse_args()
     kit = Path(a.kit).resolve()
@@ -464,24 +465,26 @@ def main():
         sys.exit("no usable frame with a face in the sermon")
     out = work / "thumbs"
     out.mkdir(parents=True, exist_ok=True)
-    for old in out.glob("thumb-*.jpg"):                              # last run's extras (it may have made more)
+    for old in out.glob("thumb-*.jpg"):                              # last run's files (names and count change)
         old.unlink()
-    items, ims = [], []
+    # every photo in every design: the editor picks the shot of the preacher and the look separately
+    items, rows = [], []
+    clean = " ".join(w.strip("*") for w in words)
     for i, s in enumerate(picks):
-        style = LAYOUTS[i % len(LAYOUTS)]
-        acc = keys[(i // len(LAYOUTS)) % len(keys)]                  # the main accent word; extras (--n 4+) rotate it
-        im = render(kit, s, words, acc, meta.get("pregador", ""), style)
-        accent = "" if style == "painel" else words[acc].strip("*")  # the panel is one colour: no accent word
-        name = f"thumb-{i + 1}.jpg"
-        save_jpg(im, out / name)
-        ims.append(im)
-        clean = " ".join(w.strip("*") for w in words)
-        items.append({"file": name, "t": s["t"], "text": clean, "accent": accent})
-        print(f"{name}  {hms(s['t'])}  {style:8s} face {int(s['fh'])}px  mouth {s['mouth']:.2f}"
-              f"  accent {accent.upper() or '-'}  {(out / name).stat().st_size // 1024} KB", flush=True)
-    (out / "thumbs.json").write_text(json.dumps({"items": items, "text": items[0]["text"]}, ensure_ascii=False,
+        row = []
+        for style in LAYOUTS:
+            im = render(kit, s, words, keys[0], meta.get("pregador", ""), style)
+            accent = "" if style == "painel" else words[keys[0]].strip("*")  # the panel is one colour
+            name = f"thumb-{i + 1}-{style}.jpg"
+            save_jpg(im, out / name)
+            row.append(im)
+            items.append({"file": name, "t": s["t"], "text": clean, "accent": accent, "shot": i + 1, "style": style})
+        rows.append(row)
+        print(f"photo {i + 1}  {hms(s['t'])}  face {int(s['fh'])}px  mouth {s['mouth']:.2f}  x{len(LAYOUTS)} designs",
+              flush=True)
+    (out / "thumbs.json").write_text(json.dumps({"items": items, "text": clean, "styles": LAYOUTS}, ensure_ascii=False,
                                                 indent=1), encoding="utf-8")
-    sheet(ims, out / "thumbs-sheet.jpg")
+    sheet(rows, out / "thumbs-sheet.jpg")
 
 
 if __name__ == "__main__":

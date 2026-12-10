@@ -6,7 +6,7 @@
         `finish`. Exit 10 = no `claude` command: Claude in the chat writes work\\suggest.json (references/suggest.md),
         then runs `finish`.
   py tools\\auto.py finish
-        checks the suggestions, renders the 5 clips, the full sermon and 3 thumbnails. Ends with stage "revisar":
+        checks the suggestions, renders the 5 clips, the full sermon and the thumbnails (4 photos x 3 designs). Ends with stage "revisar":
         the editor reviews in the app (tab Revisar) and clicks "Postar no YouTube".
   py tools\\auto.py wait-post [--hours 48]
         blocks until the editor clicks "Postar" in the app (work\\post.json state "pedido"), prints that request and
@@ -264,7 +264,7 @@ def cmd_finish(a):
     S.wj(WORK / "suggest.json", sug)
     step("Sugestões do Claude", "done")
     save(stage="renderizando", waiting=None)
-    steps = S.clip_steps() + S.sermon_steps() + [("Miniaturas", [S.PY, "tools/thumb.py", "--n", "3"])]
+    steps = S.clip_steps() + S.sermon_steps() + [("Miniaturas", [S.PY, "tools/thumb.py", "--n", "4"])]
     if not (KIT / "tools/thumb.py").exists():
         steps = steps[:-1]
     bad = run_steps(steps)

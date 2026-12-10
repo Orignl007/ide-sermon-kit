@@ -93,15 +93,22 @@ nav button.rvtab i{border-color:var(--acc);color:var(--acc)}
 .rvclip{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:8px}
 .rvclip video{width:100%;aspect-ratio:9/16;background:#000;border-radius:4px;display:block}
 .rvclip.off{opacity:.45}.rvclip .t{font-size:12px;margin:6px 0;min-height:32px}
-.rvclip .r{display:flex;justify-content:space-between;align-items:center;font-size:12px}
+.rvclip .r{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px;font-size:12px}
 .rvclip a{color:var(--acc)}
-.rvclip select{font-size:12px;max-width:100%}.rvclip .lg{font-size:11px;color:var(--mut);margin:-2px 0 6px;max-height:44px;overflow:hidden}
+.rvclip select{font:inherit;font-size:12px;min-width:0;flex:1 1 110px;max-width:100%;background:#0b0b0c;color:var(--text);border:1px solid var(--line);border-radius:4px;padding:5px 6px;cursor:pointer}.rvclip .lg{font-size:11px;color:var(--mut);margin:-2px 0 6px;max-height:44px;overflow:hidden}
 #rv-post .form{grid-template-columns:1fr 2fr}
 .notes{display:flex;flex-direction:column;gap:4px;color:var(--mut);font-size:12px;margin-top:14px}
 .thumbs{display:flex;gap:12px;flex-wrap:wrap}
 .thumbs label{cursor:pointer;border:2px solid transparent;border-radius:6px;padding:2px;display:block}
 .thumbs label.sel{border-color:var(--acc)}.thumbs input{display:none}
 .thumbs img{width:260px;aspect-ratio:16/9;object-fit:cover;border-radius:4px;display:block}
+#rv-thumbs{display:block}
+.thumbs .tbig{width:min(100%,560px);margin-bottom:12px;border-radius:6px}
+.trow{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:8px 0}
+.tlab{width:52px;color:var(--mut);font-size:13px}
+.topt{background:none;border:2px solid transparent;border-radius:6px;padding:2px;cursor:pointer;color:var(--mut);font-size:12px;text-align:center}
+.topt.sel{border-color:var(--acc);color:var(--text)}.topt:hover{border-color:var(--line)}.topt.sel:hover{border-color:var(--acc)}
+.topt img{width:150px;margin-bottom:3px}
 button.big{padding:12px 22px;font-size:15px}
 .links a{color:var(--acc);word-break:break-all}
 @media (max-width:1100px){.rvgrid{grid-template-columns:1fr}.rvcuts{max-height:none}}
